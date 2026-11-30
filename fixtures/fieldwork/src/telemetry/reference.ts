@@ -103,14 +103,12 @@ export const reference: Telemetry = {
   },
   view(key, name) {
     if (!enabled || currentView === key) return;
-    const previous = currentView;
     currentView = key;
-    transitions = transitions
-      .then(async () => {
-        if (previous) await DdRum.stopView(previous);
-        await DdRum.startView(key, name);
-      })
-      .catch(() => undefined);
+    // Only startView, as the reference SDK's navigation trackers do: the
+    // new view closes the last one in the same step. A stopView before it
+    // leaves a time with no active view, and the reference SDK drops an
+    // action that comes in that time (seen in a compare run).
+    transitions = transitions.then(() => DdRum.startView(key, name)).catch(() => undefined);
   },
   action(name, attributes = {}) {
     if (enabled) quietly(DdRum.addAction(RumActionType.CUSTOM, name, attributes));
