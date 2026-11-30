@@ -344,6 +344,12 @@ and replay, so one build serves every run.
   CI emulators render in software, so measure frames and start time on a
   real device before you quote them.
 
+The CI shell scripts run with `set -euo pipefail`. In a pipe, do not stop
+reading early (`head`, `grep -q`, an awk `exit`): a later write then gets
+SIGPIPE, the pipe fails with 141 and the script stops at random, after
+the work of an hour. Read all the input and keep the first match (`!n++`
+in awk, `grep > /dev/null`), or read the output into a variable first.
+
 The `Replay probe` workflow (`scripts/ci/reference-replay-probe.sh`, each
 week and on request) checks if the Session Replay of the reference SDK
 records in the fixture when it sends to its own servers. In the

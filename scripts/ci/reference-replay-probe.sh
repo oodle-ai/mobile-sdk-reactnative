@@ -56,7 +56,7 @@ if [ "$PLATFORM" = android ]; then
   adb logcat -c || true
   # Only the log lines of the fixture: another app with the same SDK on
   # the device writes upload lines too.
-  APP_UID=$(adb shell pm list packages -U "$PKG" | tr -d '\r' | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | head -1)
+  APP_UID=$(adb shell pm list packages -U "$PKG" | tr -d '\r' | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | awk 'NR == 1')
   launch() { start_app; }
 else
   xcrun simctl install "$SIM" "$APP"
