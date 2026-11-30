@@ -2,6 +2,31 @@
 
 ## 0.1.7
 
+### Native crashes, ANRs and hangs
+
+- A JVM crash has its own issue. The stack started with the thread
+  (`Thread: main`), and Oodle names an issue from the first line of a
+  stack, so all the crashes of the main thread were one issue. The stack
+  now starts with the exception, and the thread is its last line. The
+  crashes of an app that sent the old stack get new issues once.
+- iOS: a crash signal goes to the handler that was installed before the
+  SDK each time, not the first time only. A handler that deals with the
+  signal (a VM, a memory probe) keeps the app running, and no crash is
+  sent for it. Before, the second such signal ended the app, and the
+  first one was sent as a crash. The SDK also leaves a signal that the
+  app ignores as it is: before, that signal ended the app.
+- Android: a crash whose causes make a loop is sent. The crash handler
+  walked the causes with no end, and the app froze instead of ending.
+- A stall that spans a move to the background is not an ANR or a hang.
+  A task sent to the main thread just before the system froze the app
+  ran only after the app came back, and the time away looked like a
+  stall.
+- iOS: an app that the system starts in the background (a push, a
+  background fetch) has no hang watchdog until it comes to the
+  foreground. A new `anrThresholdMs` applies to a watchdog that runs.
+- Android: the watchdog and the vitals sampler stop when React Native
+  removes the native module (a reload). Nothing paused them after that.
+
 ### Changes that alter the counts
 
 - A long task has a more correct duration and start. The SDK finds a

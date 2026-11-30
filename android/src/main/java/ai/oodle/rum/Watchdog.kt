@@ -32,7 +32,17 @@ object Watchdog {
    */
   @Volatile private var foreground = true
 
+  /**
+   * Counts the moves to the background. A task posted just before the
+   * system freezes the app runs only after it comes back. The watchdog
+   * then sees the foreground again, and the time that the app was frozen
+   * looks like a stall. A stall during which this count changed is not
+   * recorded.
+   */
+  @Volatile private var pauses = 0L
+
   fun pause() {
+    pauses++
     foreground = false
   }
 
@@ -68,6 +78,7 @@ object Watchdog {
                 while (!(enabled && foreground)) gate.wait()
               }
               val ran = CountDownLatch(1)
+              val epoch = pauses
               val postedAt = SystemClock.uptimeMillis()
               // unguarded: countDown() does not throw.
               main.post { ran.countDown() }
@@ -78,7 +89,7 @@ object Watchdog {
                 if (!Debug.isDebuggerConnected()) stack = mainStack()
                 ran.await()
               }
-              if (stack != null && foreground && enabled) {
+              if (stack != null && foreground && enabled && pauses == epoch) {
                 val blocked = SystemClock.uptimeMillis() - postedAt
                 val e = JSONObject()
                 e.put("type", "anr")

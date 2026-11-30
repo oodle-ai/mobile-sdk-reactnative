@@ -3,8 +3,11 @@
 #import <execinfo.h>
 #import <fcntl.h>
 #import <mach/mach.h>
+#import <mach/mach_time.h>
 #import <pthread.h>
 #import <signal.h>
+#import <stdatomic.h>
+#import <stdbool.h>
 #import <stdlib.h>
 #import <string.h>
 #import <sys/ucontext.h>
@@ -28,9 +31,9 @@ static const int kSignalCount = sizeof(kSignals) / sizeof(kSignals[0]);
 // path is prepared before any signal arrives.
 static char gSignalPath[1024];
 static struct sigaction gPrevious[NSIG];
+/// Set when the uncaught NSException handler wrote its report. The abort()
+/// that follows then writes no signal crash.
 static volatile sig_atomic_t gHandled = 0;
-/// Set when a signal was passed to the handler installed before ours.
-static volatile sig_atomic_t gChained[NSIG];
 static NSUncaughtExceptionHandler *gPreviousExceptionHandler = NULL;
 static NSString *gDirectory = nil;
 static BOOL gInstalled = NO;
@@ -136,51 +139,105 @@ static int StackFromContext(void *context, void **frames, int max)
   return count;
 }
 
-static void OodleSignalHandler(int sig, siginfo_t *info, void *context)
+static void OodleSignalHandler(int sig, siginfo_t *info, void *context);
+
+/// The program counter of the interrupted code, or 0.
+static uintptr_t ContextPC(void *context)
+{
+  if (context == NULL) return 0;
+  _STRUCT_MCONTEXT *mc = ((ucontext_t *)context)->uc_mcontext;
+  if (mc == NULL) return 0;
+#if defined(__arm64__)
+  return StripPointer((uintptr_t)arm_thread_state64_get_pc(mc->__ss));
+#elif defined(__x86_64__)
+  return (uintptr_t)mc->__ss.__rip;
+#else
+  return 0;
+#endif
+}
+
+/// A fault that the earlier handler returned from, with the instruction
+/// unchanged. When the same thread faults again at the same instruction
+/// and address soon after, the earlier handler did not fix the fault: the
+/// instruction runs again and faults again, and without the default
+/// action the app would loop in the handlers. A fault that comes again
+/// later is a new fault (a probe that runs again), so it goes to the
+/// earlier handler again. Each thread has its own slot, so the faults of
+/// two threads cannot hide the loop of one of them.
+typedef struct {
+  _Atomic(uintptr_t) thread;
+  volatile uintptr_t pc;
+  volatile uintptr_t address;
+  volatile uint64_t at;
+} FaultSlot;
+
+#define kFaultSlots 16
+static FaultSlot gFaults[kFaultSlots];
+
+/// The time within which a fault that comes again is the same fault that
+/// runs again.
+static const uint64_t kLoopNanos = 100ull * 1000 * 1000;
+static mach_timebase_info_data_t gTimebase;
+
+static uint64_t NowNanos(void)
+{
+  uint64_t t = mach_absolute_time();
+  if (gTimebase.denom == 0) return t;
+  return t / gTimebase.denom * gTimebase.numer;
+}
+
+/// The slot of the current thread. A thread without one takes a free
+/// slot, or else the slot that its id selects.
+static FaultSlot *SlotOfThread(uintptr_t thread)
+{
+  for (int i = 0; i < kFaultSlots; i++) {
+    if (atomic_load(&gFaults[i].thread) == thread) return &gFaults[i];
+  }
+  for (int i = 0; i < kFaultSlots; i++) {
+    uintptr_t expected = 0;
+    if (atomic_compare_exchange_strong(&gFaults[i].thread, &expected, thread)) return &gFaults[i];
+  }
+  FaultSlot *slot = &gFaults[(thread >> 4) % kFaultSlots];
+  slot->at = 0;
+  atomic_store(&slot->thread, thread);
+  return slot;
+}
+
+/// True when the earlier handler returned from this fault and the fault
+/// came again at once.
+static bool IsFaultLoop(FaultSlot *slot, uintptr_t pc, uintptr_t address)
+{
+  return slot->at != 0 && slot->pc == pc && slot->address == address && NowNanos() - slot->at < kLoopNanos;
+}
+
+static void WriteSignalFile(int sig, void *context)
 {
   // An uncaught NSException ends in abort(); its report is already written.
-  if (!gHandled) {
-    gHandled = 1;
-    int fd = open(gSignalPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) {
-      WriteAll(fd, "signal ");
-      WriteNumber(fd, sig);
-      WriteAll(fd, "\ntime ");
-      WriteNumber(fd, (long)time(NULL));
-      WriteAll(fd, "\n");
-      void *frames[66];
-      int skip = 0;
-      int count = StackFromContext(context, frames, 64);
-      if (count <= 1) {
-        count = backtrace(frames, 66);
-        // The first two frames are this handler and _sigtramp, which every
-        // signal crash shares. The issue of a crash is named from its top
-        // frame, so the stack starts at the code the signal interrupted.
-        skip = count > 2 ? 2 : 0;
-      }
-      backtrace_symbols_fd(frames + skip, count - skip, fd);
-      close(fd);
-    }
+  if (gHandled) return;
+  int fd = open(gSignalPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return;
+  WriteAll(fd, "signal ");
+  WriteNumber(fd, sig);
+  WriteAll(fd, "\ntime ");
+  WriteNumber(fd, (long)time(NULL));
+  WriteAll(fd, "\n");
+  void *frames[66];
+  int skip = 0;
+  int count = StackFromContext(context, frames, 64);
+  if (count <= 1) {
+    count = backtrace(frames, 66);
+    // The first two frames are this handler and _sigtramp, which every
+    // signal crash shares. The issue of a crash is named from its top
+    // frame, so the stack starts at the code the signal interrupted.
+    skip = count > 2 ? 2 : 0;
   }
-  // Hand the signal to whoever had it before (another crash reporter), then
-  // let it end the process. A handler that returns can have dealt with
-  // the signal, so this handler returns too. If the same signal comes
-  // again, the previous handler did not end the process: a fault runs
-  // its instruction again after a return, and without the default action
-  // the app would loop here instead of ending.
-  struct sigaction *previous = &gPrevious[sig];
-  if (!gChained[sig]) {
-    gChained[sig] = 1;
-    if (previous->sa_flags & SA_SIGINFO) {
-      if (previous->sa_sigaction) {
-        previous->sa_sigaction(sig, info, context);
-        return;
-      }
-    } else if (previous->sa_handler != SIG_DFL && previous->sa_handler != SIG_IGN) {
-      previous->sa_handler(sig);
-      return;
-    }
-  }
+  backtrace_symbols_fd(frames + skip, count - skip, fd);
+  close(fd);
+}
+
+/// Ends the process with the default action of the signal.
+static void EndWithDefault(int sig)
+{
   struct sigaction dfl;
   memset(&dfl, 0, sizeof(dfl));
   dfl.sa_handler = SIG_DFL;
@@ -199,6 +256,65 @@ static BOOL ReportedByJs(NSException *exception)
   if (raw.length == 0) return NO;
   NSTimeInterval at = raw.doubleValue / 1000.0;
   return [[NSDate date] timeIntervalSince1970] - at < kJsCrashWindowSeconds;
+}
+
+/// True when this handler is still the action of the signal.
+static bool StillInstalled(int sig)
+{
+  struct sigaction current;
+  if (sigaction(sig, NULL, &current) != 0) return false;
+  return (current.sa_flags & SA_SIGINFO) && current.sa_sigaction == OodleSignalHandler;
+}
+
+static void OodleSignalHandler(int sig, siginfo_t *info, void *context)
+{
+  struct sigaction *previous = &gPrevious[sig];
+  bool hasPrevious = (previous->sa_flags & SA_SIGINFO)
+                         ? previous->sa_sigaction != NULL
+                         : (previous->sa_handler != SIG_DFL && previous->sa_handler != SIG_IGN);
+  uintptr_t pc = ContextPC(context);
+  uintptr_t address = info != NULL ? (uintptr_t)info->si_addr : 0;
+  bool sentBySoftware = info != NULL && info->si_code == SI_USER;
+  FaultSlot *slot = SlotOfThread((uintptr_t)pthread_self());
+
+  // This handler ends the process: no handler had the signal before, or
+  // the earlier handler returned from the same fault and it came again.
+  if (!hasPrevious || IsFaultLoop(slot, pc, address)) {
+    slot->at = 0;
+    WriteSignalFile(sig, context);
+    EndWithDefault(sig);
+    return;
+  }
+
+  // The earlier handler (another crash reporter, a VM, a memory probe)
+  // gets the signal. The crash is written first: a crash reporter there
+  // can end the process itself, and then this report is still on disk.
+  WriteSignalFile(sig, context);
+  if (previous->sa_flags & SA_SIGINFO) {
+    previous->sa_sigaction(sig, info, context);
+  } else {
+    previous->sa_handler(sig);
+  }
+
+  // The earlier handler returned. Keep the crash when the process still
+  // ends: abort() ends it after the handlers of SIGABRT return, and a
+  // handler that removed this one from a fault expects the fault to run
+  // again into the default action.
+  if (sig == SIGABRT || (!sentBySoftware && !StillInstalled(sig))) return;
+  // Otherwise the process can go on: the earlier handler dealt with the
+  // signal, and a crash file would report a crash at the next start. A
+  // fault that it did not fix comes again at once, and is written then.
+  unlink(gSignalPath);
+  if (!sentBySoftware && ContextPC(context) == pc) {
+    slot->pc = pc;
+    slot->address = address;
+    slot->at = NowNanos();
+  } else {
+    // A signal from kill() or raise() does not come again by itself, and
+    // a handler that moved the interrupted code on (a VM turns a fault
+    // into an exception of its own) does not run the instruction again.
+    slot->at = 0;
+  }
 }
 
 static void OodleExceptionHandler(NSException *exception)
@@ -253,8 +369,16 @@ static NSString *SignalName(int sig)
     action.sa_sigaction = OodleSignalHandler;
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigemptyset(&action.sa_mask);
+    mach_timebase_info(&gTimebase);
     for (int i = 0; i < kSignalCount; i++) {
-      sigaction(kSignals[i], &action, &gPrevious[kSignals[i]]);
+      int sig = kSignals[i];
+      struct sigaction current;
+      if (sigaction(sig, NULL, &current) != 0) continue;
+      // The app ignores this signal (a probe of a system call can need
+      // that). A handler here would end the app where it goes on today.
+      if (!(current.sa_flags & SA_SIGINFO) && current.sa_handler == SIG_IGN) continue;
+      gPrevious[sig] = current;
+      sigaction(sig, &action, NULL);
     }
     InstallSignalStack();
     if (![NSThread isMainThread]) {
