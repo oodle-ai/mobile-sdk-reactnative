@@ -48,9 +48,12 @@ if [ "$PLATFORM" = android ]; then
         END { printf "{\"main\":%s,\"js\":%s}", m ? int(main) : "null", j ? int(js) : "null" }'
   }
   # Memory of the app process, in KB (PSS). The package names the process.
+  # awk reads to the end and does not exit at the first TOTAL line. dumpsys
+  # writes more sections after that line. If awk stops reading, a later
+  # write gets SIGPIPE, and with pipefail and set -e the caller stops.
   mem_kb() {
     adb shell dumpsys meminfo "$PKG" 2> /dev/null | tr -d '\r' |
-      awk '/TOTAL PSS:/ { print $3; exit } /^ *TOTAL / { print $2; exit }'
+      awk '!v && /TOTAL PSS:/ { v = $3; next } !v && /^ *TOTAL / { v = $2 } END { if (v != "") print v }'
   }
   frames_reset() { adb shell dumpsys gfxinfo "$PKG" reset > /dev/null 2>&1 || true; }
   # tap_label <label>: a real tap (adb input) on the middle of the element
@@ -93,9 +96,11 @@ if [ "$PLATFORM" = android ]; then
 else
   BUNDLE=org.reactjs.native.example.OodleExample
   SIM="${SIMULATOR:-booted}"
+  # The first match only, from an awk that reads all the list: a `head`
+  # that stops reading early can end the pipe with SIGPIPE (see mem_kb).
   app_pid() {
     xcrun simctl spawn "$SIM" launchctl list |
-      awk -v b="$BUNDLE" 'index($3, b) && $1 != "-" { print $1 }' | head -1
+      awk -v b="$BUNDLE" 'index($3, b) && $1 != "-" && !n++ { print $1 }'
   }
   # The simulator gives no start time that compares with Android's.
   start_app() {

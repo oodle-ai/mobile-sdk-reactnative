@@ -95,7 +95,10 @@ armed() { [ "$(count "\"action_name\":\"scenario:$1\"")" -gt 0 ]; }
 # in the background just after a crash.
 pid_gone() { ! app_pid | tr ' ' '\n' | grep -x "$1" > /dev/null; }
 more_crashes_than() { [ "$(count '"error_is_crash":1')" -gt "$1" ]; }
-reference_crash() { grep -F "\"scenario\":\"$1\"" "$REFERENCE" 2> /dev/null | grep -q 'is_crash'; }
+# The second grep reads all its input (no -q). A `grep -q` that stops at
+# the first match can end the first grep with SIGPIPE, and with pipefail
+# a crash that arrived then reads as not arrived.
+reference_crash() { grep -F "\"scenario\":\"$1\"" "$REFERENCE" 2> /dev/null | grep 'is_crash' > /dev/null; }
 offline_actions_sent() { [ "$(count '"action_name":"Offline action')" -ge 3 ]; }
 walk_done() { [ "$(count "\"action_name\":\"soak:done:$1\"")" -gt 0 ]; }
 
