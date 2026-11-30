@@ -35,6 +35,13 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
 
   override fun invalidate() {
     reactApplicationContext.removeLifecycleEventListener(this)
+    // The watchdog and the vitals sampler belong to the process, and only
+    // this listener pauses them. Without it they would run on in the
+    // background. The JS side of a new context starts them again.
+    safely { Watchdog.stop() }
+    safely { Watchdog.pause() }
+    safely { Vitals.stop() }
+    safely { Vitals.pause() }
     super.invalidate()
   }
 

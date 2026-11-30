@@ -18,6 +18,12 @@ object CrashReporter {
   /** A JS fatal reaches native code shortly after the JS handler ran. */
   private const val JS_CRASH_WINDOW_MS = 10_000L
   private const val MAX_STACK_CHARS = 32_000
+  /**
+   * Two exceptions can each be the cause of the other: initCause()
+   * refuses only an exception that is its own cause. A walk of the causes
+   * then has no end, and the crash handler would never pass the crash on.
+   */
+  internal const val MAX_CAUSE_DEPTH = 64
 
   @Volatile private var installed = false
 
@@ -50,26 +56,39 @@ object CrashReporter {
    * the native copy is skipped.
    */
   private fun alreadyReportedByJs(error: Throwable, storage: Storage): Boolean {
-    var e: Throwable? = error
-    while (e != null) {
+    for (e in causes(error)) {
       if (e.javaClass.name.endsWith("JavascriptException")) {
         val at = storage.get(JS_CRASH_MARKER)?.toLongOrNull() ?: return false
         return System.currentTimeMillis() - at < JS_CRASH_WINDOW_MS
       }
-      e = e.cause
     }
     return false
   }
 
+  /** [error] and its causes, at most [MAX_CAUSE_DEPTH] of them. */
+  internal fun causes(error: Throwable): List<Throwable> {
+    val out = mutableListOf(error)
+    var e = error
+    while (out.size < MAX_CAUSE_DEPTH) {
+      val next = e.cause ?: break
+      if (next === e) break
+      out.add(next)
+      e = next
+    }
+    return out
+  }
+
   private fun write(dir: File, thread: Thread, error: Throwable) {
-    var root = error
-    while (root.cause != null && root.cause !== root) root = root.cause!!
+    val root = causes(error).last()
     val stack = Log.getStackTraceString(error).let { if (it.length > MAX_STACK_CHARS) it.substring(0, MAX_STACK_CHARS) else it }
     val json = JSONObject()
     json.put("timestamp", System.currentTimeMillis())
     json.put("type", error.javaClass.name)
     json.put("message", error.message ?: root.message ?: error.javaClass.simpleName)
-    json.put("stack", "Thread: ${thread.name}\n$stack")
+    // The stack starts with the exception, as every JVM stack does: the
+    // receiver keys an issue from the first line of a stack. A thread
+    // line first gave all the crashes of one thread one issue.
+    json.put("stack", "$stack\nThread: ${thread.name}")
     json.put("source", "android")
     // A file cut short by the end of the process cannot be read, and
     // consume() deletes it: the crash is lost. The rename is atomic.
