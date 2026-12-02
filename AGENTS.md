@@ -152,7 +152,12 @@ gives the API and the wrappers seeded random values (hostile ones too);
   that native code gives. Native code of another version (an
   over-the-air JS update) can give another form.
 - A `Date` header outside 2020 to 2100 does not set the clock offset: it
-  comes from a captive portal or a proxy, not from the collector.
+  comes from a captive portal or a proxy, not from the collector. An
+  answer whose round trip took more than 2 s does not set it either: a
+  send that was open while the OS stopped the app in the background
+  has a round trip of the time away, and half of it became an error in
+  each timestamp (seen in the Flutter SDK's compare run: views whose
+  start moved by 2 to 6 s on a return to the app).
 - Android: each callback that the platform calls runs its body in
   `safely { }` (`Safe.kt`). An exception on any thread ends the app.
 - iOS: Swift cannot catch a trap. No `as!`, `try!` or force unwrap, and
@@ -180,7 +185,12 @@ As in the reference SDK, each launch starts a session of its own at its first
 activity, linked to the last one (`session_previous_id`); the crash that
 ended the last run is still reported on its session (`reportPendingCrash`).
 A return to the app goes on with the view it left, with its id and start,
-and its time spent includes the time away. Only a session that ended while
+but its time spent does not include the time away: the view's time stops
+when the app goes to the background (`pausedAtMs`). The time on a screen
+is the time that the user saw it. The reference SDK of the Flutter SDK
+closes the view at the background, with the time until then, and the
+Flutter SDK's data showed the time away (minutes, or hours for an app
+left in the background) in the time on a screen. Only a session that ended while
 the app was away gives a new view. The update sent on the way to the
 background keeps the view open: readers take a view's vitals from its
 closing update, so closing it twice counts it twice. Each view is closed
