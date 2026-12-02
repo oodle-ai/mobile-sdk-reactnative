@@ -166,10 +166,17 @@ echo "--- scenario collector-garbage"
 set_scenario_json '{"name":"collector-garbage","collector":"garbage","steps":24,"seed":7}'
 start_app
 wait_for "the app to send scenario:collector-garbage" 60 armed collector-garbage
+garbage_pid=$(app_pid | awk '{ print $1 }')
 wait_for "the walk of collector-garbage to end" 120 walk_done collector-garbage
 # Time for more uploads, with their garbage answers and retries.
 sleep 20
-if app_gone; then echo "app-ended" > "$OUT/collector-garbage.txt"; else echo "app-runs" > "$OUT/collector-garbage.txt"; fi
+# The process that ran the walk must still run. A new process of the app
+# does not count (pid_gone). With no pid, the app ended before the walk.
+if [ -z "$garbage_pid" ] || pid_gone "$garbage_pid"; then
+  echo "app-ended" > "$OUT/collector-garbage.txt"
+else
+  echo "app-runs" > "$OUT/collector-garbage.txt"
+fi
 set_scenario after-collector-garbage
 start_app
 sleep 20
