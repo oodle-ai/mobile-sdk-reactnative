@@ -24,7 +24,13 @@ WORK="${RUNNER_TEMP:-/tmp}/oodle-fixture"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd "$WORK"
-npx --yes @react-native-community/cli@latest init OodleExample \
+# The CLI version is pinned. A new CLI version can change what init writes
+# into the app, and the nightly runs then fail with no change in this repo.
+# CLI 21.1.0 sets up the iOS dependencies in init, also with
+# --install-pods false. That writes library sources under ios/build, and
+# tsc below then checks them. Change the version on purpose, in a PR.
+REACT_NATIVE_CLI_VERSION="21.0.0"
+npx --yes "@react-native-community/cli@$REACT_NATIVE_CLI_VERSION" init OodleExample \
   --version "$RN_VERSION" --skip-git-init --install-pods false --pm npm
 cd OodleExample
 npm install --no-audit --no-fund "$TARBALL" \

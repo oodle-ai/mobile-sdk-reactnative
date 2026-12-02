@@ -10,6 +10,17 @@
 # each SDK still gets the crash when the other one is installed.
 #
 # Usage: scenarios.sh android|ios <collector dir>
+# Environment:
+#   SCENARIOS             the scenarios to run, from js-fatal, jvm-crash,
+#                         signal-crash, offline and collector-garbage, with
+#                         spaces between them. Default: all of them.
+#   LOSE_REFERENCE_CRASH  1: the collector drops the reference SDK uploads
+#                         of the first js-fatal run, as if the reference SDK
+#                         lost its crash. Then the js-fatal retry must run
+#                         and must get the crash. Without this, the retry
+#                         runs only when the reference SDK really loses
+#                         the crash, which is rare, so its path is not
+#                         tested. The compare workflow sets it.
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 OUT="${2:?collector dir}"
@@ -17,6 +28,9 @@ COLLECTOR=http://localhost:4318
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EVENTS="$OUT/events.ndjson"
 REFERENCE="$OUT/reference.ndjson"
+DROPPED="$OUT/reference-dropped.ndjson"
+SCENARIOS="${SCENARIOS:-js-fatal jvm-crash signal-crash offline collector-garbage}"
+LOSE_REFERENCE_CRASH="${LOSE_REFERENCE_CRASH:-0}"
 RAN="$OUT/scenarios.txt"
 : > "$RAN"
 # app_pid, start_app, kill_app.
@@ -60,10 +74,13 @@ else
     > "$OUT/scenarios-simulator-log.txt" 2> /dev/null || true' EXIT
 fi
 
-# set_scenario <name> [order] [offline]
+# runs <scenario>: SCENARIOS includes it.
+runs() { [[ " $SCENARIOS " == *" $1 "* ]]; }
+
+# set_scenario <name> [order] [offline] [reference: store|drop]
 set_scenario() {
   local body
-  body=$(printf '{"name":"%s","order":"%s","offline":%s}' "$1" "${2:-oodle-first}" "${3:-false}")
+  body=$(printf '{"name":"%s","order":"%s","offline":%s,"reference":"%s"}' "$1" "${2:-oodle-first}" "${3:-false}" "${4:-store}")
   curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d "$body" > /dev/null
 }
 
@@ -97,16 +114,20 @@ pid_gone() { ! app_pid | tr ' ' '\n' | grep -x "$1" > /dev/null; }
 more_crashes_than() { [ "$(count '"error_is_crash":1')" -gt "$1" ]; }
 # The second grep reads all its input (no -q). A `grep -q` that stops at
 # the first match can end the first grep with SIGPIPE, and with pipefail
-# a crash that arrived then reads as not arrived.
-reference_crash() { grep -F "\"scenario\":\"$1\"" "$REFERENCE" 2> /dev/null | grep 'is_crash' > /dev/null; }
+# a crash that arrived then reads as not arrived. The body is a JSON string
+# in the line, so its quotes have a backslash. A handled error has
+# is_crash false, and it is not the crash.
+# reference_crash <scenario> [file]: the file of stored uploads by default.
+reference_crash() { grep -F "\"scenario\":\"$1\"" "${2:-$REFERENCE}" 2> /dev/null | grep -F 'is_crash\":true' > /dev/null; }
 offline_actions_sent() { [ "$(count '"action_name":"Offline action')" -ge 3 ]; }
 walk_done() { [ "$(count "\"action_name\":\"soak:done:$1\"")" -gt 0 ]; }
 
-# crash_run <name> <order> <self|jvm|signal>
+# crash_run <name> <order> <self|jvm|signal> [reference: store|drop]
 crash_run() {
-  local name="$1" order="$2" how="$3" crashes pid
-  echo "--- scenario $name ($order, $how)"
-  set_scenario "$name" "$order"
+  local name="$1" order="$2" how="$3" reference="${4:-store}" crashes pid file="$REFERENCE"
+  [ "$reference" = store ] || file="$DROPPED"
+  echo "--- scenario $name ($order, $how, reference uploads: $reference)"
+  set_scenario "$name" "$order" false "$reference"
   start_app
   wait_for "the app to send scenario:$name" 60 armed "$name"
   pid=$(app_pid | awk '{ print $1 }')
@@ -119,61 +140,108 @@ crash_run() {
   after_crash
   crashes=$(count '"error_is_crash":1')
   # The next start sends the crash. Its uploads are tagged with this name.
-  set_scenario "after-$name" "$order"
+  set_scenario "after-$name" "$order" false "$reference"
   start_app
   wait_for "the Oodle crash report of $name" 60 more_crashes_than "$crashes"
   # check-scenarios.mjs reports a missing reference SDK crash; do not stop here.
   # A new process opens a new connection, and on the CI macOS runners the
   # system proxy lookup for it can take about 30 s, on top of the upload
   # delay of the reference SDK.
-  wait_for "the reference SDK crash report of $name" 90 reference_crash "after-$name" || true
+  # With dropped uploads, the wait also keeps a late upload of this crash
+  # out of the next run.
+  wait_for "the reference SDK crash report of $name" 90 reference_crash "after-$name" "$file" || true
   echo "$name" >> "$RAN"
 }
 
-crash_run js-fatal oodle-first self
-if [ "$PLATFORM" = android ]; then
+# js_fatal_reference_crash: a js-fatal run so far has the reference crash.
+js_fatal_reference_crash() {
+  local name
+  for name in $(grep -x 'js-fatal.*' "$RAN" || true); do
+    if reference_crash "$name" || reference_crash "after-$name"; then return 0; fi
+  done
+  return 1
+}
+
+if runs js-fatal; then
+  # The reference SDK writes its JS crash on native background queues, and
+  # passes the crash on to the next handler after its own short wait. React
+  # Native can end the process before the write is done, and the reference
+  # SDK then loses the crash. A second run tells that race from a crash
+  # chain that the Oodle SDK broke: a broken chain loses the crash in all
+  # runs. check-scenarios.mjs passes the reference check of js-fatal when
+  # one of the runs has the crash. With LOSE_REFERENCE_CRASH the first run
+  # always loses it, so the retry can lose it in the race too: it then gets
+  # one more run, as the first run gets one.
+  if [ "$LOSE_REFERENCE_CRASH" = 1 ]; then
+    crash_run js-fatal oodle-first self drop
+    retries="js-fatal-retry js-fatal-retry-2"
+  else
+    crash_run js-fatal oodle-first self
+    retries="js-fatal-retry"
+  fi
+  for name in $retries; do
+    if js_fatal_reference_crash; then break; fi
+    echo "The reference SDK did not report the crash of js-fatal; running it again as $name"
+    crash_run "$name" oodle-first self
+  done
+fi
+if [ "$PLATFORM" = android ] && runs jvm-crash; then
   crash_run jvm-crash oodle-first jvm
   crash_run jvm-crash-reference-first reference-first jvm
 fi
-if [ "$CAN_SIGNAL" = 1 ]; then
-  crash_run signal-crash oodle-first signal
-  crash_run signal-crash-reference-first reference-first signal
-else
-  echo "SKIP signal-crash: adb root is not available on this emulator image"
+if runs signal-crash; then
+  if [ "$CAN_SIGNAL" = 1 ]; then
+    crash_run signal-crash oodle-first signal
+    crash_run signal-crash-reference-first reference-first signal
+  else
+    echo "SKIP signal-crash: adb root is not available on this emulator image"
+  fi
 fi
 
 # No network, then the app is killed without a background event, so only
 # what the SDK saved after the failed sends survives. The next start, with
 # the network back, sends it.
-echo "--- scenario offline"
-set_scenario offline oodle-first true
-start_app
-# The app saves to device storage, which CI cannot see. The time covers
-# the start, the scenario's actions, one flush and the save delay.
-sleep 20
-kill_app
-set_scenario after-offline
-start_app
-wait_for "the offline actions" 60 offline_actions_sent
-echo offline >> "$RAN"
+if runs offline; then
+  echo "--- scenario offline"
+  set_scenario offline oodle-first true
+  start_app
+  # The app saves to device storage, which CI cannot see. The time covers
+  # the start, the scenario's actions, one flush and the save delay.
+  sleep 20
+  kill_app
+  set_scenario after-offline
+  start_app
+  wait_for "the offline actions" 60 offline_actions_sent
+  echo offline >> "$RAN"
+fi
 
 # The collector answers each Oodle upload with garbage: a page with
 # success, 4xx and 5xx with bad headers, a cut answer, no answer, a reset
 # (scripts/mock-collector.mjs, GARBAGE_REPLIES). The app must run its soak
 # walk to the end and still run after it. A start with the collector back
 # to normal then sends a crash, if the SDK ended the app.
-echo "--- scenario collector-garbage"
-set_scenario_json '{"name":"collector-garbage","collector":"garbage","steps":24,"seed":7}'
-start_app
-wait_for "the app to send scenario:collector-garbage" 60 armed collector-garbage
-wait_for "the walk of collector-garbage to end" 120 walk_done collector-garbage
-# Time for more uploads, with their garbage answers and retries.
-sleep 20
-if app_gone; then echo "app-ended" > "$OUT/collector-garbage.txt"; else echo "app-runs" > "$OUT/collector-garbage.txt"; fi
-set_scenario after-collector-garbage
-start_app
-sleep 20
-echo collector-garbage >> "$RAN"
+if runs collector-garbage; then
+  echo "--- scenario collector-garbage"
+  set_scenario_json '{"name":"collector-garbage","collector":"garbage","steps":24,"seed":7}'
+  start_app
+  wait_for "the app to send scenario:collector-garbage" 60 armed collector-garbage
+  garbage_pid=$(app_pid | awk '{ print $1 }')
+  wait_for "the walk of collector-garbage to end" 120 walk_done collector-garbage
+  # Time for more uploads, with their garbage answers and retries.
+  sleep 20
+  # The process that ran the walk must still run. A new process of the app
+  # does not count (pid_gone). With no pid, the app ended before the walk.
+  if [ -z "$garbage_pid" ] || pid_gone "$garbage_pid"; then
+    echo "app-ended" > "$OUT/collector-garbage.txt"
+  else
+    echo "app-runs" > "$OUT/collector-garbage.txt"
+  fi
+  set_scenario after-collector-garbage
+  start_app
+  sleep 20
+  echo collector-garbage >> "$RAN"
+fi
 
 set_scenario none
-node "$HERE/check-scenarios.mjs" --out "$OUT" --platform "$PLATFORM"
+node "$HERE/check-scenarios.mjs" --out "$OUT" --platform "$PLATFORM" \
+  --scenarios "$SCENARIOS" --lose-reference-crash "$LOSE_REFERENCE_CRASH"

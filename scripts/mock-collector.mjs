@@ -18,6 +18,11 @@
 //                    <out>/reference-events.ndjson  one reference SDK RUM event per line
 //   /reference/replay  <out>/reference-replay.ndjson  one Session Replay segment per line
 // It stores a reference SDK upload with the same decoded bytes only once.
+// A scenario with `"reference":"drop"` stands in for a reference SDK that
+// lost its data: the collector answers each reference upload as usual, and
+// writes it to <out>/reference-dropped.ndjson in place of the files above,
+// so the checks do not see it as sent (scripts/ci/scenarios.sh,
+// LOSE_REFERENCE_CRASH).
 // With --api-port it also serves a stand-in app API that answers every
 // request with an empty JSON list. It has its own port, because the SDK
 // does not record requests to the collector itself. It writes each request
@@ -62,10 +67,11 @@ const requestsFile = path.join(out, 'requests.ndjson');
 const referenceFile = path.join(out, 'reference.ndjson');
 const referenceEventsFile = path.join(out, 'reference-events.ndjson');
 const referenceReplayFile = path.join(out, 'reference-replay.ndjson');
+const referenceDroppedFile = path.join(out, 'reference-dropped.ndjson');
 const spansFile = path.join(out, 'spans.ndjson');
 const fixtureFile = path.join(out, 'fixture.ndjson');
 
-const DEFAULT_SCENARIO = { name: 'none', order: 'oodle-first', offline: false, collector: 'ok' };
+const DEFAULT_SCENARIO = { name: 'none', order: 'oodle-first', offline: false, collector: 'ok', reference: 'store' };
 let scenario = DEFAULT_SCENARIO;
 /** The X-Oodle-Batch-Id of each body stored. */
 const seenBatches = new Set();
@@ -142,6 +148,15 @@ async function handleReference(req, res) {
     return;
   }
   seenReferenceUploads.add(digest);
+  // The digest above is kept: when the reference SDK sends a dropped
+  // upload again in a later scenario, that copy is not stored either.
+  if (scenario.reference === 'drop') {
+    const text = kind === 'rum' ? body.toString('utf8') : '';
+    fs.appendFileSync(referenceDroppedFile, JSON.stringify({ scenario: scenario.name, url: req.url, kind, body: text }) + '\n');
+    console.log(`${new Date().toISOString()} reference ${kind} upload dropped (${scenario.name})`);
+    res.writeHead(202).end();
+    return;
+  }
   if (kind === 'replay') {
     const segments = parseReferenceReplay(body, req.headers['content-type']);
     appendLines(referenceReplayFile, segments.map((s) => ({ scenario: scenario.name, ...s })));

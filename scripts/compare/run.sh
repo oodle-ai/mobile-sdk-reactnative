@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Compares Oodle with the reference SDK on the Fieldwork fixture, on the running
 # Android emulator or a booted iOS simulator:
+#   0. crash: the js-fatal scenario of CI (scripts/ci/scenarios.sh), with
+#      the reference SDK uploads of its first run dropped. Then the
+#      js-fatal retry runs, and must get the reference crash. In CI the
+#      retry runs only when the reference SDK really loses its crash,
+#      which is rare, so this tests its path each day. This part runs
+#      first: on Android, scenarios.sh clears the device log.
 #   1. parity: PARITY_LAUNCHES soak launches with both SDKs, with each
 #      start order and each fetch (React Native's, on XHR, and one that
-#      does not run on XHR, as Expo's), then parity.mjs. Its result is the
-#      result of this script.
+#      does not run on XHR, as Expo's), then parity.mjs. Its result and
+#      the result of the crash part are the result of this script.
 #   2. cost: cost.sh (no SDK, Oodle, the reference SDK in turn), then cost.mjs.
 # Each part has its own mock collector and output folder, so the data of
 # one does not mix with the other. The fixture must be built with this
@@ -12,7 +18,7 @@
 #
 # Usage: run.sh android|ios <apk or .app> <output dir>
 # Environment: REPLAY (on|off, default on), PARITY_LAUNCHES (default 20),
-#   SKIP_PARITY=1 or SKIP_COST=1 to run one part, SIMULATOR (iOS), and
+#   SKIP_CRASH=1, SKIP_PARITY=1 or SKIP_COST=1 to leave out a part, SIMULATOR (iOS), and
 #   the variables of soak.sh and cost.sh.
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
@@ -64,6 +70,11 @@ sleep 20
 kill_app
 
 status=0
+if [ "${SKIP_CRASH:-0}" != 1 ]; then
+  start_collector "$OUT/crash"
+  SCENARIOS=js-fatal LOSE_REFERENCE_CRASH=1 bash "$REPO/scripts/ci/scenarios.sh" "$PLATFORM" "$OUT/crash" || status=1
+  stop_collector
+fi
 if [ "${SKIP_PARITY:-0}" != 1 ]; then
   start_collector "$OUT/parity"
   PROVIDER=both ORDER=alternate FETCH=alternate LAUNCHES="$PARITY_LAUNCHES" bash "$HERE/soak.sh" "$PLATFORM" "$OUT/parity"
