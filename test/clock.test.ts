@@ -28,6 +28,16 @@ describe('clock offset', () => {
     expect(clockOffset()).toBe(first);
   });
 
+  it('ignores an answer with a long round trip', () => {
+    // A send that was open while the app was away: the OS stopped the app
+    // for 10 minutes before it read the answer. The server read its clock
+    // at once, so the middle of the round trip is 5 minutes late.
+    const device = Date.parse('2026-01-01T00:00:00.000Z');
+    observeServerDate(HTTP_DATE(device), device, device + 10 * 60_000);
+    expect(clockOffset()).toBe(0);
+    expect(isoTime(device)).toBe('2026-01-01T00:00:00.000Z');
+  });
+
   it('ignores a missing or bad header', () => {
     observeServerDate(null, 0, 1);
     observeServerDate('not a date', 0, 1);
