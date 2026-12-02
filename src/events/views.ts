@@ -48,12 +48,17 @@ interface ActiveView extends ViewInfo {
   longTaskCount: number;
   frustrationCount: number;
   vitals: VitalsAcc;
+  /** When the app went to the background, while it is away. The time of the view stops there. */
+  pausedAtMs?: number;
+  /** The time that the app was away from this view in earlier trips to the background. It is not time on the screen. */
+  awayMs: number;
 }
 
 let active: ActiveView | null = null;
 /**
  * The view the app left when it went to the background. It goes on when
- * the app returns (`resumeViews`), as one view, as other RUM SDKs count it.
+ * the app returns (`resumeViews`), as one view. Its time stops while the
+ * app is away.
  */
 let paused: ActiveView | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -127,11 +132,14 @@ function round(n: number, digits: number): number {
 }
 
 /**
- * Time since the view started, the time in the background included, as
- * other RUM SDKs count it for a view the app returns to.
+ * Time on the screen since the view started. The time that the app was
+ * in the background is not in it: the view goes on when the app returns
+ * (`resumeViews`), but its time stops while the app is away, as the
+ * reference SDK of the Flutter SDK counts it (it closes the view at the
+ * background).
  */
 function timeSpentMs(v: ActiveView, now: number): number {
-  return Math.max(0, now - v.startMs);
+  return Math.max(0, (v.pausedAtMs ?? now) - v.startMs - v.awayMs);
 }
 
 function send(v: ActiveView, final: boolean) {
@@ -273,6 +281,7 @@ export function startView(
     errorCount: 0,
     resourceCount: 0,
     longTaskCount: 0,
+    awayMs: 0,
     frustrationCount: 0,
     vitals: emptyVitals(),
   };
@@ -355,6 +364,7 @@ export function pauseViews() {
   if (!active) return;
   const v = active;
   send(v, false);
+  v.pausedAtMs = Date.now();
   paused = v;
   active = null;
   stopRefreshTimer();
@@ -362,7 +372,8 @@ export function pauseViews() {
 
 /**
  * The app is back: the view it left goes on, with its id and start, as
- * other RUM SDKs do. When the session ended while the app was away, a new view
+ * the reference SDK does. Its time spent does not include the time away
+ * (`timeSpentMs`). When the session ended while the app was away, a new view
  * starts, which starts the new session.
  */
 export function resumeViews() {
@@ -375,10 +386,14 @@ export function resumeViews() {
     startView(v.key, v.name, v.attributes);
     return;
   }
-  // A return to the app is activity, and the vitals of the time away are
+  // A return to the app is activity, and the vitals and the time away are
   // not the view's.
   getSession(true);
   if (getConfig()?.vitals) native.collectVitals();
+  if (v.pausedAtMs !== undefined) {
+    v.awayMs += Math.max(0, Date.now() - v.pausedAtMs);
+    v.pausedAtMs = undefined;
+  }
   active = v;
   setCurrentViewInfo(v);
   send(v, false);

@@ -849,15 +849,47 @@ describe('OodleRum end to end', () => {
     await settle();
     expect(events('visibility').map((e) => e.android_app_state)).toEqual(['background', 'foreground']);
     expect(events('error').find((e) => e.error_source === 'anr')).toMatchObject({ exception_type: 'ANR' });
-    // One view with its start, as other RUM SDKs count it: its time spent
-    // includes the minute away.
+    // One view with its start. The minute away is not time on the
+    // screen: the time spent goes on from where it stopped.
     const notif = events('view').filter((v) => v.app_screen_name === 'Notifications');
     expect(new Set(notif.map((v) => v.view_id)).size).toBe(1);
     const last = notif.at(-1)!;
     expect(last.view_is_active).toBe(1);
     expect(last.view_start).toBe(out.view_start);
     expect(last.view_update_seq as number).toBeGreaterThan(out.view_update_seq as number);
-    expect(last.view_time_spent_ms as number).toBeGreaterThanOrEqual((out.view_time_spent_ms as number) + 60_000);
+    expect(last.view_time_spent_ms as number).toBeGreaterThanOrEqual(out.view_time_spent_ms as number);
+    expect(last.view_time_spent_ms as number).toBeLessThan((out.view_time_spent_ms as number) + 60_000);
+  });
+
+  it('gives a view no time for each trip to the background', async () => {
+    sdk.OodleRum.startView('trips-key', 'Trips');
+    await vi.advanceTimersByTimeAsync(1000);
+    for (let i = 0; i < 2; i++) {
+      rnStub.emitAppState('background');
+      await vi.advanceTimersByTimeAsync(60_000);
+      rnStub.emitAppState('active');
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    // A new screen closes the view: 3 s on the screen, 2 min away.
+    sdk.OodleRum.startView('trips-next-key', 'TripsNext');
+    await settle();
+    const closing = events('view').filter((v) => v.app_screen_name === 'Trips' && v.view_is_active === 0);
+    expect(closing).toHaveLength(1);
+    expect(closing[0].view_time_spent_ms).toBe(3000);
+  });
+
+  it('closes a view that the app left with the time before it left', async () => {
+    sdk.OodleRum.startView('left-key', 'Left');
+    await vi.advanceTimersByTimeAsync(2000);
+    rnStub.emitAppState('background');
+    await vi.advanceTimersByTimeAsync(60_000);
+    // A screen that starts while the app is away closes the view.
+    sdk.OodleRum.startView('left-next-key', 'LeftNext');
+    rnStub.emitAppState('active');
+    await settle();
+    const closing = events('view').filter((v) => v.app_screen_name === 'Left' && v.view_is_active === 0);
+    expect(closing).toHaveLength(1);
+    expect(closing[0].view_time_spent_ms).toBe(2000);
   });
 
   // Away longer than the session timeout: the session ended, so the
@@ -881,6 +913,8 @@ describe('OodleRum end to end', () => {
     // The view the app left closes, in its own session.
     const closed = events('view').filter((v) => v.view_id === viewBefore);
     expect(closed.at(-1)).toMatchObject({ session_id: before, view_is_active: 0 });
+    // Its time stops where the app left it.
+    expect(closed.at(-1)!.view_time_spent_ms as number).toBeLessThan(16 * 60_000);
   });
 
   it('writes the outbox at once when the app goes to the background', async () => {
