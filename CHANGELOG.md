@@ -47,6 +47,18 @@
   next start sent that as a second, native crash. Now a native crash of
   any signal within 10 s of a fatal JS error is not sent, as for SIGABRT
   before.
+- The time spent on a view (`view_time_spent_ms`) does not include the
+  time in the background. A view that the app returns to goes on as one
+  view, as before, but its time stops while the app is away. Before, a
+  screen left open in the background for an hour had an hour of time on
+  it. The closing update of a view that the app left (a new screen or a
+  new session after the return) has the time until the app left it.
+- Timestamps stay right after a return to the app. The SDK corrects the
+  device clock from the `Date` header of the collector's answers. An
+  answer that the app read after the OS stopped it in the background
+  had a round trip of the time away, and the SDK moved all later
+  timestamps back by half of it, until the next answer. Answers with a
+  round trip of more than 2 s are not used now.
 
 ### A bug in the SDK does not reach the app
 
