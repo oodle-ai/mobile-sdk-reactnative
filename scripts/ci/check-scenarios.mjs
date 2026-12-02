@@ -7,9 +7,12 @@
 // that got through) doubles the crash count, and a crash on the wrong
 // session hides what the user did before it. The reference SDK, installed
 // next to Oodle, must report the crash too. For js-fatal, it can report it
-// in js-fatal-retry: scenarios.sh runs that only when js-fatal lost the
-// reference crash, and it tells the reference SDK's own write race from a
-// crash chain that the Oodle SDK broke.
+// in a retry (js-fatal-retry, js-fatal-retry-2): scenarios.sh runs one
+// only when the runs before it lost the reference crash, and it tells the
+// reference SDK's own write race from a crash chain that the Oodle SDK
+// broke. With --lose-reference-crash 1 the collector dropped the reference
+// uploads of the first run, so a retry must have run and must have the
+// crash: that tests the path of the retries.
 //
 // For the offline scenario: each action made while offline arrives once,
 // after the app was killed and started again.
@@ -19,6 +22,7 @@
 // after it, and neither SDK reported a crash.
 //
 // Usage: check-scenarios.mjs --out <collector dir> --platform android|ios
+//   [--scenarios "<names that scenarios.sh ran>"] [--lose-reference-crash 0|1]
 import fs from 'node:fs';
 import path from 'node:path';
 import { check, checkCollectorFields, finish, opt, outDir, readNdjson } from './collector-lib.mjs';
@@ -37,9 +41,15 @@ const ran = fs.existsSync(scenariosFile) ? fs.readFileSync(scenariosFile, 'utf8'
 
 const GARBAGE = 'collector-garbage';
 const JS_FATAL_RETRY = 'js-fatal-retry';
-const isJsFatal = (name) => name === 'js-fatal' || name === JS_FATAL_RETRY;
+// Keep in sync with fixtures/fieldwork/src/scenario.ts.
+const isJsFatal = (name) => /^js-fatal(-retry(-\d+)?)?$/.test(name);
 const referenceCrash = (name) => /"is_crash"\s*:\s*true/.test(referenceBodies(name));
-const required = ['js-fatal', 'offline', GARBAGE, platform === 'android' ? 'jvm-crash' : 'signal-crash'];
+const asked = opt('scenarios', 'js-fatal jvm-crash signal-crash offline collector-garbage').split(/\s+/);
+const loseReferenceCrash = opt('lose-reference-crash', '0') === '1';
+// Android emulator images without root cannot run signal-crash.
+const required = ['js-fatal', 'offline', GARBAGE, platform === 'android' ? 'jvm-crash' : 'signal-crash'].filter((n) =>
+  asked.includes(n),
+);
 for (const name of required) check(ran.includes(name), `scenario ${name} ran`);
 
 /** The session that a scenario ran in, from the action the app sent first. */
@@ -71,13 +81,31 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
   } else {
     check(crash?.error_source === 'native', `scenario ${name}: the crash comes from native code (${crash?.error_source})`);
   }
-  // The retry has no reference check of its own: it is part of the js-fatal check.
-  if (name === JS_FATAL_RETRY) continue;
-  if (name === 'js-fatal' && !referenceCrash(name) && ran.includes(JS_FATAL_RETRY)) {
-    check(referenceCrash(JS_FATAL_RETRY), `scenario ${name}: the reference SDK also reported the crash (in ${JS_FATAL_RETRY})`);
+  // A retry has no reference check of its own: it is part of the js-fatal check.
+  if (isJsFatal(name) && name !== 'js-fatal') continue;
+  if (name === 'js-fatal') {
+    const runs = ran.filter(isJsFatal);
+    const withCrash = runs.find(referenceCrash);
+    const where = withCrash === name ? '' : ` (in ${withCrash ?? `none of ${runs.join(', ')}`})`;
+    check(withCrash !== undefined, `scenario ${name}: the reference SDK also reported the crash${where}`);
   } else {
     check(referenceCrash(name), `scenario ${name}: the reference SDK also reported the crash`);
   }
+}
+
+if (loseReferenceCrash && ran.includes('js-fatal')) {
+  // Without these two, a pass says nothing about the retries.
+  check(!referenceCrash('js-fatal'), 'scenario js-fatal: the collector stored no reference SDK crash of the first run');
+  check(ran.includes(JS_FATAL_RETRY), `scenario js-fatal: ${JS_FATAL_RETRY} ran after the first run lost the reference crash`);
+  // Info only: the reference SDK can lose the crash in its own race too,
+  // and then it sends no crash that the collector can drop.
+  const dropped = readNdjson(path.join(out, 'reference-dropped.ndjson')).filter(
+    (u) => u.scenario === 'js-fatal' || u.scenario === 'after-js-fatal',
+  );
+  const droppedCrash = dropped.some((u) => /"is_crash"\s*:\s*true/.test(u.body));
+  console.log(
+    `info scenario js-fatal: the collector dropped ${dropped.length} reference SDK uploads of the first run, ${droppedCrash ? 'with' : 'without'} the crash`,
+  );
 }
 
 if (ran.includes('offline')) {

@@ -3,6 +3,9 @@ name: Compare with the reference SDK
 # Runs the Fieldwork fixture with the Oodle SDK and the reference SDK on an
 # emulator and a simulator, with and without session replay
 # (scripts/compare/run.sh):
+#   crash   the js-fatal scenario of CI, with the reference SDK's crash of
+#           the first run dropped, so the retry of scripts/ci/scenarios.sh
+#           runs and must get the crash. A failure fails the job.
 #   parity  both SDKs on the same launches; where their data differs,
 #           one of them is wrong. A difference fails the job, unless
 #           scripts/compare/parity-allowlist.json explains it.

@@ -253,6 +253,9 @@ diff changes. rrweb-snapshot is pinned to the version the frontend uses.
   keeps a broken app open longer. On iOS the reference SDK sometimes
   loses its own JS crash in this race. `scripts/ci/scenarios.sh` then
   runs `js-fatal-retry`; a crash chain that Oodle broke fails both runs.
+  The retry is rare in CI, so the compare workflow forces it each day
+  (`LOSE_REFERENCE_CRASH=1`: the mock collector drops the first run's
+  reference uploads).
 - The iOS signal handler runs on an alternate stack (a stack overflow
   leaves no room on the thread stack), so it reads the crashed stack from
   the signal context, not with backtrace(). It calls the handler installed

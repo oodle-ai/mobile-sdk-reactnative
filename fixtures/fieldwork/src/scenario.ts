@@ -100,8 +100,9 @@ export function runScenario(scenario: Scenario, go: (tab: Tab) => void): () => v
     if (stopped) return;
     telemetry.action(`scenario:${scenario.name}`, { order: scenario.order });
 
-    // scripts/ci/scenarios.sh runs js-fatal-retry when js-fatal lost the reference SDK's crash.
-    if (scenario.name === 'js-fatal' || scenario.name === 'js-fatal-retry') {
+    // scripts/ci/scenarios.sh runs js-fatal-retry (and js-fatal-retry-2) when the runs before
+    // lost the reference SDK's crash. scripts/ci/check-scenarios.mjs keeps a copy of this test.
+    if (/^js-fatal(-retry(-\d+)?)?$/.test(scenario.name)) {
       // The action above must reach the collector before the app ends.
       await wait(4000);
       if (stopped) return;
