@@ -97,8 +97,10 @@ pid_gone() { ! app_pid | tr ' ' '\n' | grep -x "$1" > /dev/null; }
 more_crashes_than() { [ "$(count '"error_is_crash":1')" -gt "$1" ]; }
 # The second grep reads all its input (no -q). A `grep -q` that stops at
 # the first match can end the first grep with SIGPIPE, and with pipefail
-# a crash that arrived then reads as not arrived.
-reference_crash() { grep -F "\"scenario\":\"$1\"" "$REFERENCE" 2> /dev/null | grep 'is_crash' > /dev/null; }
+# a crash that arrived then reads as not arrived. The body is a JSON string
+# in the line, so its quotes have a backslash. A handled error has
+# is_crash false, and it is not the crash.
+reference_crash() { grep -F "\"scenario\":\"$1\"" "$REFERENCE" 2> /dev/null | grep -F 'is_crash\":true' > /dev/null; }
 offline_actions_sent() { [ "$(count '"action_name":"Offline action')" -ge 3 ]; }
 walk_done() { [ "$(count "\"action_name\":\"soak:done:$1\"")" -gt 0 ]; }
 
@@ -131,6 +133,17 @@ crash_run() {
 }
 
 crash_run js-fatal oodle-first self
+# The reference SDK writes its JS crash on native background queues, and
+# passes the crash on to the next handler after its own short wait. React
+# Native can end the process before the write is done, and the reference
+# SDK then loses the crash. A second run tells that race from a crash
+# chain that the Oodle SDK broke: a broken chain loses the crash in both
+# runs. check-scenarios.mjs passes
+# the reference check of js-fatal when one of the two runs has the crash.
+if ! reference_crash after-js-fatal && ! reference_crash js-fatal; then
+  echo "The reference SDK did not report the crash of js-fatal; running it again"
+  crash_run js-fatal-retry oodle-first self
+fi
 if [ "$PLATFORM" = android ]; then
   crash_run jvm-crash oodle-first jvm
   crash_run jvm-crash-reference-first reference-first jvm

@@ -248,6 +248,11 @@ diff changes. rrweb-snapshot is pinned to the version the frontend uses.
 - The JS handler passes a fatal error on after `FATAL_HANDOFF_DELAY_MS`.
   React Native's handler ends the process, and a crash reporter earlier
   in the chain (the reference SDK) writes its report on native queues.
+  Keep the wait short: Oodle's crash is on disk before it, and Oodle
+  cannot see when another SDK's queues are empty, so a longer wait only
+  keeps a broken app open longer. On iOS the reference SDK sometimes
+  loses its own JS crash in this race. `scripts/ci/scenarios.sh` then
+  runs `js-fatal-retry`; a crash chain that Oodle broke fails both runs.
 - The iOS signal handler runs on an alternate stack (a stack overflow
   leaves no room on the thread stack), so it reads the crashed stack from
   the signal context, not with backtrace(). It calls the handler installed

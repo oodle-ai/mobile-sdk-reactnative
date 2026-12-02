@@ -6,7 +6,10 @@
 // twice (by the JS handler and by native code, or from disk after a send
 // that got through) doubles the crash count, and a crash on the wrong
 // session hides what the user did before it. The reference SDK, installed
-// next to Oodle, must report the crash too.
+// next to Oodle, must report the crash too. For js-fatal, it can report it
+// in js-fatal-retry: scenarios.sh runs that only when js-fatal lost the
+// reference crash, and it tells the reference SDK's own write race from a
+// crash chain that the Oodle SDK broke.
 //
 // For the offline scenario: each action made while offline arrives once,
 // after the app was killed and started again.
@@ -33,6 +36,9 @@ const scenariosFile = path.join(out, 'scenarios.txt');
 const ran = fs.existsSync(scenariosFile) ? fs.readFileSync(scenariosFile, 'utf8').split('\n').filter(Boolean) : [];
 
 const GARBAGE = 'collector-garbage';
+const JS_FATAL_RETRY = 'js-fatal-retry';
+const isJsFatal = (name) => name === 'js-fatal' || name === JS_FATAL_RETRY;
+const referenceCrash = (name) => /"is_crash"\s*:\s*true/.test(referenceBodies(name));
 const required = ['js-fatal', 'offline', GARBAGE, platform === 'android' ? 'jvm-crash' : 'signal-crash'];
 for (const name of required) check(ran.includes(name), `scenario ${name} ran`);
 
@@ -56,7 +62,7 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
   const crashes = events.filter((e) => e.event_type === 'error' && e.error_is_crash === 1 && e.session_id === session);
   check(crashes.length === 1, `scenario ${name}: one crash on the session it ended (${crashes.length})`);
   const crash = crashes[0];
-  if (name === 'js-fatal') {
+  if (isJsFatal(name)) {
     check(crash?.error_source === 'source', `scenario ${name}: the crash comes from JS (${crash?.error_source})`);
     check(
       String(crash?.exception_message ?? '').includes(JS_FATAL_MESSAGE),
@@ -65,7 +71,13 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
   } else {
     check(crash?.error_source === 'native', `scenario ${name}: the crash comes from native code (${crash?.error_source})`);
   }
-  check(/"is_crash"\s*:\s*true/.test(referenceBodies(name)), `scenario ${name}: the reference SDK also reported the crash`);
+  // The retry has no reference check of its own: it is part of the js-fatal check.
+  if (name === JS_FATAL_RETRY) continue;
+  if (name === 'js-fatal' && !referenceCrash(name) && ran.includes(JS_FATAL_RETRY)) {
+    check(referenceCrash(JS_FATAL_RETRY), `scenario ${name}: the reference SDK also reported the crash (in ${JS_FATAL_RETRY})`);
+  } else {
+    check(referenceCrash(name), `scenario ${name}: the reference SDK also reported the crash`);
+  }
 }
 
 if (ran.includes('offline')) {
@@ -85,7 +97,7 @@ if (ran.includes(GARBAGE)) {
   check(state === 'app-runs', `scenario ${GARBAGE}: the app still ran after the walk (${state})`);
   const crashes = events.filter((e) => e.error_is_crash === 1 && e.session_id === session);
   check(crashes.length === 0, `scenario ${GARBAGE}: no crash on its session (${crashes.length})`);
-  check(!/"is_crash"\s*:\s*true/.test(referenceBodies(GARBAGE)), `scenario ${GARBAGE}: the reference SDK reported no crash`);
+  check(!referenceCrash(GARBAGE), `scenario ${GARBAGE}: the reference SDK reported no crash`);
 }
 
 // The mock collector stores a body with the same batch id once, as the
