@@ -30,10 +30,20 @@ cd "$WORK"
 # --install-pods false. That writes library sources under ios/build, and
 # tsc below then checks them. Change the version on purpose, in a PR.
 REACT_NATIVE_CLI_VERSION="21.0.0"
-npx --yes "@react-native-community/cli@$REACT_NATIVE_CLI_VERSION" init OodleExample \
-  --version "$RN_VERSION" --skip-git-init --install-pods false --pm npm
+# init and npm install download packages, so a failure can be a slow or
+# unavailable package server. retry runs them again.
+# shellcheck source=retry.sh
+source "$REPO/scripts/ci/retry.sh"
+# A failed init can leave part of the app. Remove it before each attempt,
+# or the next init stops on the directory that is there.
+init_app() {
+  rm -rf OodleExample &&
+    npx --yes "@react-native-community/cli@$REACT_NATIVE_CLI_VERSION" init OodleExample \
+      --version "$RN_VERSION" --skip-git-init --install-pods false --pm npm
+}
+retry init_app
 cd OodleExample
-npm install --no-audit --no-fund "$TARBALL" \
+retry npm install --no-audit --no-fund "$TARBALL" \
   "@datadog/mobile-react-native@$REFERENCE_SDK_VERSION" \
   "@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION" \
   "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION"
