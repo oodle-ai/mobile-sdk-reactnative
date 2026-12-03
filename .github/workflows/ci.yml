@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci/retry.sh pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
@@ -132,12 +132,12 @@ jobs:
       - name: Install ccache
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: command -v ccache || brew install ccache
+        run: command -v ccache || scripts/ci/retry.sh brew install ccache
       - name: Install pods
         working-directory: ${{ env.FIXTURE_DIR }}/ios
         run: |
-          bundle install
-          bundle exec pod install
+          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
+          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
       # The fixture is outside the workspace, so hashFiles cannot read
       # its Podfile.lock.
       - name: Make the ccache key

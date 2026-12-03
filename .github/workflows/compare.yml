@@ -53,7 +53,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # scripts/ci/retry.sh runs the steps that download dependencies
+      # again when they fail: a slow or unavailable package server must
+      # not fail the daily run.
+      - run: scripts/ci/retry.sh pnpm install --frozen-lockfile
       - run: pnpm build
       - run: npm pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -139,12 +142,15 @@ jobs:
       - name: Install ccache
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: command -v ccache || brew install ccache
+        run: command -v ccache || scripts/ci/retry.sh brew install ccache
       - name: Install pods
         working-directory: ${{ env.FIXTURE_DIR }}/ios
+        # pod install downloads the prebuilt React Native core with no
+        # retry, so retry.sh runs pod install again. A finished download
+        # stays in ~/Library/Caches/ReactNative and is not downloaded again.
         run: |
-          bundle install
-          bundle exec pod install
+          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
+          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
       # Uses the compiled objects that ci.yml saves. This workflow does not
       # save its own.
       - name: Restore ccache
@@ -188,7 +194,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
-          brew install cameroncooke/axe/axe
+          scripts/ci/retry.sh brew install cameroncooke/axe/axe
           command -v axe
       - name: Compare on the simulator
         run: bash scripts/compare/run.sh ios "$FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/OodleExample.app" "$RUNNER_TEMP/compare"
