@@ -19,7 +19,8 @@
 # Usage: run.sh android|ios <apk or .app> <output dir>
 # Environment: REPLAY (on|off, default on), PARITY_LAUNCHES (default 20),
 #   SKIP_CRASH=1, SKIP_PARITY=1 or SKIP_COST=1 to leave out a part, SIMULATOR (iOS), and
-#   the variables of soak.sh and cost.sh.
+#   the variables of soak.sh and cost.sh. COST_STEPS, COST_STEP_MS,
+#   COST_ROWS and COST_VITALS set the load and the measures of the cost part only.
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -83,7 +84,8 @@ if [ "${SKIP_PARITY:-0}" != 1 ]; then
 fi
 if [ "${SKIP_COST:-0}" != 1 ]; then
   start_collector "$OUT/cost"
-  bash "$HERE/cost.sh" "$PLATFORM" "$OUT/cost"
+  STEPS="${COST_STEPS:-12}" STEP_MS="${COST_STEP_MS:-800}" VITALS="${COST_VITALS:-off}" ROWS="${COST_ROWS:-0}" ORDER=alternate \
+    bash "$HERE/cost.sh" "$PLATFORM" "$OUT/cost"
   stop_collector
 fi
 exit "$status"

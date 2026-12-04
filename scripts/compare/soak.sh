@@ -24,6 +24,10 @@
 #   LAUNCHES  number of launches (default 10)
 #   SEED      seed of the first launch; launch n uses SEED+n (default 1)
 #   STEPS     steps of each walk (default 12)
+#   STEP_MS   mean wait before each step, in ms (default 800). Fewer, slower
+#             steps give a lighter load, more and faster ones a heavier load.
+#   ROWS      extra list rows on each screen (default 0)
+#   VITALS    on|off: the app measures its responsiveness (default off)
 #   ROUND     a label for this run, in the scenario names (default 1)
 #   ORDER     oodle-first|reference-first|alternate: which SDK starts first
 #             with PROVIDER=both (default oodle-first). alternate starts
@@ -58,6 +62,9 @@ REPLAY="${REPLAY:-on}"
 LAUNCHES="${LAUNCHES:-10}"
 SEED="${SEED:-1}"
 STEPS="${STEPS:-12}"
+STEP_MS="${STEP_MS:-800}"
+ROWS="${ROWS:-0}"
+VITALS_JSON=$([ "${VITALS:-off}" = on ] && echo true || echo false)
 ROUND="${ROUND:-1}"
 ORDER="${ORDER:-oodle-first}"
 FETCH="${FETCH:-xhr}"
@@ -72,7 +79,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # A walk waits from 0.4 to 1.2 s before each step, after 3 s for the first
 # view, and sends its last action 1 s after the last step. The rest is
 # time to start.
-LAUNCH_SECONDS=$((8 + (STEPS * 12 + 9) / 10))
+LAUNCH_SECONDS=$((8 + (STEPS * STEP_MS * 3 / 2 + 999) / 1000))
 PREFIX="$PROVIDER-$REPLAY-r$ROUND"
 REPLAY_JSON=$([ "$REPLAY" = off ] && echo false || echo true)
 DEBUG_JSON=$([ "${REFERENCE_DEBUG:-0}" = 1 ] && echo true || echo false)
@@ -82,8 +89,8 @@ ENDS=(background return kill)
 # set_scenario <name> <seed> [order] [fetch]
 set_scenario() {
   curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d "$(printf \
-    '{"name":"%s","provider":"%s","replay":%s,"seed":%d,"steps":%d,"debug":%s,"settings":"%s","order":"%s","fetch":"%s"}' \
-    "$1" "$PROVIDER" "$REPLAY_JSON" "$2" "$STEPS" "$DEBUG_JSON" "$SDK_SETTINGS" "${3:-oodle-first}" "${4:-xhr}")" > /dev/null
+    '{"name":"%s","provider":"%s","replay":%s,"seed":%d,"steps":%d,"stepMs":%d,"vitals":%s,"rows":%d,"debug":%s,"settings":"%s","order":"%s","fetch":"%s"}' \
+    "$1" "$PROVIDER" "$REPLAY_JSON" "$2" "$STEPS" "$STEP_MS" "$VITALS_JSON" "$ROWS" "$DEBUG_JSON" "$SDK_SETTINGS" "${3:-oodle-first}" "${4:-xhr}")" > /dev/null
 }
 
 # The order of the SDKs in launch <n>.

@@ -122,6 +122,11 @@ async function handleFixture(req, res) {
     res.writeHead(204).end();
     return;
   }
+  if (url.pathname === '/fixture/vitals') {
+    appendLines(path.join(out, 'vitals.ndjson'), [JSON.parse((await readBody(req)).toString('utf8'))]);
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method === 'POST') {
     scenario = { ...DEFAULT_SCENARIO, ...JSON.parse((await readBody(req)).toString('utf8') || '{}') };
     console.log(`${new Date().toISOString()} scenario ${JSON.stringify(scenario)}`);
@@ -323,7 +328,7 @@ function garble(req, res) {
 }
 
 const server = http.createServer((req, res) => {
-  const route = req.url.startsWith('/fixture/scenario') || req.url.startsWith('/fixture/ready')
+  const route = req.url.startsWith('/fixture/scenario') || req.url.startsWith('/fixture/ready') || req.url.startsWith('/fixture/vitals')
     ? handleFixture
     : req.method !== 'POST'
       ? null

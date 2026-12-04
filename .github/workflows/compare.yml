@@ -28,18 +28,38 @@ on:
       cost_launches:
         description: Launches for each SDK in a round
         default: '5'
+      providers:
+        description: SDKs that the cost runs compare
+        default: none oodle reference
+      steps:
+        description: Steps of each walk
+        default: '12'
+      step_ms:
+        description: Mean wait before each step in ms (the load)
+        default: '800'
+      rows:
+        description: Extra list rows on each screen (heavy screens)
+        default: '0'
+      vitals:
+        description: Measure the app's responsiveness (on or off)
+        default: 'off'
 
 permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}
   cancel-in-progress: true
 
 env:
   PARITY_LAUNCHES: ${{ inputs.parity_launches || '20' }}
   ROUNDS: ${{ inputs.cost_rounds || '6' }}
   LAUNCHES: ${{ inputs.cost_launches || '5' }}
+  PROVIDERS: ${{ inputs.providers || 'none oodle reference' }}
+  COST_STEPS: ${{ inputs.steps || '12' }}
+  COST_STEP_MS: ${{ inputs.step_ms || '800' }}
+  COST_ROWS: ${{ inputs.rows || '0' }}
+  COST_VITALS: ${{ inputs.vitals || 'off' }}
 
 jobs:
   sdk:

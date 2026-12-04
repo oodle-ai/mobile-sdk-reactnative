@@ -1,6 +1,8 @@
 import { type Tab, wait } from './autopilot';
 import { apiUrl } from './config';
+import type { Scenario } from './scenario';
 import { telemetry } from './telemetry';
+import { startVitals } from './vitals';
 
 const TABS: Tab[] = ['Home', 'Orders', 'Comms', 'More'];
 
@@ -46,7 +48,8 @@ function random(seed: number): () => number {
  * start. The walk runs the same with no SDK, so the cost runs measure each
  * SDK against the same work.
  */
-export function runSoak(name: string, seed: number, steps: number, go: (tab: Tab) => void): () => void {
+export function runSoak(scenario: Scenario, go: (tab: Tab) => void): () => void {
+  const { name, seed, steps, stepMs } = scenario;
   let stopped = false;
   const next = random(seed);
   void (async () => {
@@ -55,22 +58,28 @@ export function runSoak(name: string, seed: number, steps: number, go: (tab: Tab
     if (stopped) return;
     telemetry.action(`scenario:${name}`, { seed });
     let tab: Tab = 'Home';
+    const vitals = scenario.vitals ? startVitals() : undefined;
     for (let n = 1; n <= steps && !stopped; n++) {
-      await wait(400 + Math.floor(next() * 800));
+      await wait(stepMs / 2 + Math.floor(next() * stepMs));
       if (stopped) return;
       const r = next();
       if (r < 0.4) {
         const others = TABS.filter((t) => t !== tab);
         tab = others[Math.floor(next() * others.length)] ?? 'Home';
         go(tab);
+        vitals?.navigated();
       } else if (r < 0.7) {
         telemetry.action(`Soak action ${n}`, { step: n });
       } else if (r < 0.8) {
         telemetry.error(new Error(`Soak error ${n}`), { step: n });
       } else {
+        const sent = Date.now();
         await fetch(`${apiUrl}/soak/${n}?seed=${seed}`).catch(() => undefined);
+        vitals?.requested(Date.now() - sent);
       }
     }
+    // Before the forced block, which would hide the app's own slow frames.
+    vitals?.report(name);
     if (stopped) return;
     telemetry.action(`soak:long-task:${name}`);
     blockJsThread(FORCED_BLOCK_MS);

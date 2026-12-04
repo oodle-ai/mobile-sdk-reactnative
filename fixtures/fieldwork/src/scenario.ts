@@ -13,6 +13,12 @@ export type Scenario = {
   /** The seed and the number of steps of a soak walk (src/soak.ts). */
   seed: number;
   steps: number;
+  /** The mean wait before each soak step, in ms: the load of the walk. */
+  stepMs: number;
+  /** True measures the app's responsiveness in the walk (src/vitals.ts). */
+  vitals?: boolean;
+  /** Extra list rows on each screen, to make it heavy (src/screens/Rows.tsx). */
+  rows?: number;
   /** True starts the reference SDK with its debug log, to find why it sends nothing. */
   debug?: boolean;
   /** The upload and log settings of both SDKs (config.ts). Default `ci`. */
@@ -24,7 +30,7 @@ export type Scenario = {
   fetch: 'xhr' | 'native';
 };
 
-export const NO_SCENARIO: Scenario = { name: 'none', order: 'oodle-first', replay: true, seed: 1, steps: 12, settings: 'ci', fetch: 'xhr' };
+export const NO_SCENARIO: Scenario = { name: 'none', order: 'oodle-first', replay: true, seed: 1, steps: 12, stepMs: 800, settings: 'ci', fetch: 'xhr' };
 
 const PROVIDERS: TelemetryProvider[] = ['none', 'oodle', 'reference', 'both'];
 const int = (value: unknown, fallback: number) =>
@@ -59,6 +65,9 @@ export async function fetchScenario(): Promise<Scenario> {
       replay: body.replay !== false,
       seed: int(body.seed, NO_SCENARIO.seed),
       steps: int(body.steps, NO_SCENARIO.steps),
+      stepMs: int(body.stepMs, NO_SCENARIO.stepMs),
+      vitals: body.vitals === true,
+      rows: int(body.rows, 0),
       debug: body.debug === true,
       settings: body.settings === 'shipped' ? 'shipped' : 'ci',
       fetch: body.fetch === 'native' ? 'native' : 'xhr',
@@ -91,7 +100,7 @@ export function reportReady(scenario: Scenario) {
  */
 export function runScenario(scenario: Scenario, go: (tab: Tab) => void): () => void {
   if (scenario.name.startsWith('soak') || scenario.name === GARBAGE_SCENARIO) {
-    return runSoak(scenario.name, scenario.seed, scenario.steps, go);
+    return runSoak(scenario, go);
   }
   let stopped = false;
   void (async () => {
