@@ -6,6 +6,8 @@ import { demoUser } from './src/model';
 import { Comms } from './src/screens/Comms';
 import { Home } from './src/screens/Home';
 import { More } from './src/screens/More';
+import { Rows } from './src/screens/Rows';
+import { touched } from './src/vitals';
 import { Orders } from './src/screens/Orders';
 import { installNativeFetch } from './src/native-fetch';
 import { fetchScenario, NO_SCENARIO, reportReady, runScenario, type Scenario } from './src/scenario';
@@ -80,10 +82,12 @@ export default function App() {
           {tab === 'Orders' && <Orders />}
           {tab === 'Comms' && <Comms />}
           {tab === 'More' && <More />}
+          {/* A new list on each tab, so a screen change renders all of it. */}
+          {scenario.rows ? <Rows key={tab} count={scenario.rows} /> : null}
         </View>
         <View style={styles.tabs}>
           {TABS.map((t) => (
-            <Pressable key={t} accessibilityRole="tab" accessibilityLabel={t} onPress={() => setTab(t)} style={styles.tab}>
+            <Pressable key={t} accessibilityRole="tab" accessibilityLabel={t} onTouchEnd={touched} onPress={() => setTab(t)} style={styles.tab}>
               <Text style={[styles.tabText, t === tab && styles.active]}>{t}</Text>
             </Pressable>
           ))}

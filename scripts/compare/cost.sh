@@ -19,7 +19,8 @@
 # Environment: REPLAY (on|off, default on), ROUNDS (default 6: a multiple
 #   of the three providers, so each runs in each place of a round as often),
 #   LAUNCHES per provider and round (default 10, as soak.sh), STEPS (default 12),
-#   PROVIDERS (default "none oodle reference"), SDK_SETTINGS (default shipped),
+#   PROVIDERS (default "none oodle reference"; add both for the cost of the
+#   two together), STEPS, STEP_MS, ROWS and VITALS (soak.sh), SDK_SETTINGS (default shipped),
 #   PROFILE (iOS, on|off, default on): after the rounds, PROFILE_LAUNCHES
 #   (default 2) more launches of each provider with macOS `sample` on the
 #   app, in <collector dir>/profile. js-thread-profile.mjs adds what runs

@@ -20,15 +20,15 @@
 // Writes <out>/cost.json and <out>/cost.md (and the GitHub step summary).
 import fs from 'node:fs';
 import path from 'node:path';
-import { opt, outDir } from '../ci/collector-lib.mjs';
+import { opt, outDir, readNdjson } from '../ci/collector-lib.mjs';
 import { groupBy, median, percentile, readLaunchTimes, readLaunches, readRequests, writeReport } from './lib.mjs';
 
 const out = outDir();
 const platform = opt('platform', 'android');
 const times = readLaunchTimes(out);
-const launches = readLaunches(out)
-  .filter((l) => l.provider !== 'both')
-  .map((l) => ({ ...l, ...times.get(l.name) }));
+// The responsiveness that the app measured (VITALS=on, soak.sh).
+const vitals = new Map(readNdjson(path.join(out, 'vitals.ndjson')).map((v) => [v.name, v]));
+const launches = readLaunches(out).map((l) => ({ ...l, ...times.get(l.name), vitals: vitals.get(l.name) }));
 const requests = readRequests(out);
 
 const mean = (values) => {
@@ -61,6 +61,12 @@ const DEVICE = {
   js_start_ms: (l) => l.js_ms,
   first_frame_ms: (l) => l.start_ms,
   janky: (l) => l.frames?.janky,
+  js_fps: (l) => l.vitals?.js_fps,
+  js_slow_frames: (l) => l.vitals?.js_slow_frames,
+  js_frozen_frames: (l) => l.vitals?.js_frozen_frames,
+  navigation_ms: (l) => median(l.vitals?.navigation_ms ?? []),
+  request_ms: (l) => median(l.vitals?.request_ms ?? []),
+  tap_ms: (l) => median(l.vitals?.tap_ms ?? []),
 };
 const NETWORK = ['requests', 'events_kb', 'replay_kb', 'span_requests', 'spans_kb'];
 
@@ -84,7 +90,7 @@ function roundsOf(provider, replay, group) {
     // The uploads of this round: during its launches and its last start.
     const prefix = `${provider}-${replay}-r${round}`;
     const mine = requests.filter(
-      (r) => r.sdk === provider && (r.scenario?.startsWith(`soak-${prefix}-`) || r.scenario === `flush-${prefix}`),
+      (r) => (provider === 'both' || r.sdk === provider) && (r.scenario?.startsWith(`soak-${prefix}-`) || r.scenario === `flush-${prefix}`),
     );
     const n = ls.length;
     const spans = mine.filter((r) => r.kind === 'traces');
@@ -174,7 +180,26 @@ function framesResetSummary() {
 }
 const framesReset = platform === 'android' ? framesResetSummary() : null;
 
-const ORDER = ['none', 'oodle', 'reference'];
+// What Oodle adds to an app that already runs the reference SDK: the
+// difference between `both` and `reference` in each round.
+const added = [];
+for (const g of groups.values()) {
+  const ref = groups.get(`reference|${g.replay}`);
+  if (g.provider !== 'both' || !ref) continue;
+  const row = { replay: g.replay };
+  for (const field of [...Object.keys(DEVICE), ...NETWORK]) {
+    const deltas = present(
+      [...g.rounds.entries()].map(([round, r]) => {
+        const b = ref.rounds.get(round)?.[field];
+        return r[field] === null || b === null || b === undefined ? null : r[field] - b;
+      }),
+    );
+    row[field] = deltas.length ? { median: median(deltas), min: Math.min(...deltas), max: Math.max(...deltas) } : null;
+  }
+  added.push(row);
+}
+
+const ORDER = ['none', 'oodle', 'reference', 'both'];
 rows.sort((a, b) => a.replay.localeCompare(b.replay) || ORDER.indexOf(a.provider) - ORDER.indexOf(b.provider));
 
 const num = (v, digits = 0) => (v === null || v === undefined ? '–' : Number(v).toFixed(digits));
@@ -211,6 +236,18 @@ for (const r of rows) {
   lines.push(
     `| ${r.replay} | ${sdkName(r)} | ${r.launches} | ${withDelta(r, 'cpu_ms')} | ${withDelta(r, 'main_ms')} | ${withDelta(r, 'js_thread_ms')} | ${withDelta(r, 'mem_kb')} | ${withDelta(r, 'js_to_ready_ms')} | ${withDelta(r, 'first_frame_ms')} | ${withDelta(r, 'janky', 1)} |`,
   );
+}
+if (vitals.size) {
+  lines.push(
+    '',
+    '| Replay | SDK | JS frames per s | Slow JS frames | Frozen JS frames | Screen change ms | App request ms | Tap to frame ms |',
+    '|---|---|---|---|---|---|---|---|',
+  );
+  for (const r of rows) {
+    lines.push(
+      `| ${r.replay} | ${sdkName(r)} | ${withDelta(r, 'js_fps', 1)} | ${withDelta(r, 'js_slow_frames', 1)} | ${withDelta(r, 'js_frozen_frames', 1)} | ${withDelta(r, 'navigation_ms')} | ${withDelta(r, 'request_ms')} | ${withDelta(r, 'tap_ms')} |`,
+    );
+  }
 }
 lines.push(
   '',
@@ -262,7 +299,7 @@ lines.push(
     : 'The CI emulator renders in software: janky frames and first frame are rough. Measure them on a real device before quoting them.',
 );
 if (!rows.length) lines.push('', 'No launches found.');
-fs.writeFileSync(path.join(out, 'cost.json'), JSON.stringify({ platform, settings, rows, frames_reset: framesReset }, null, 2));
+fs.writeFileSync(path.join(out, 'cost.json'), JSON.stringify({ platform, settings, rows, added, frames_reset: framesReset }, null, 2));
 writeReport(out, 'cost.md', lines.join('\n') + '\n');
 console.log(lines.join('\n'));
 if (!rows.length) process.exit(1);
