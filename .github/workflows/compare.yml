@@ -90,7 +90,7 @@ jobs:
   android:
     needs: sdk
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
@@ -179,7 +179,7 @@ jobs:
   ios:
     needs: sdk
     runs-on: macos-15
-    timeout-minutes: 150
+    timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
