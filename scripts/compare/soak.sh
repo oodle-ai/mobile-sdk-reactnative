@@ -48,6 +48,8 @@
 #   SDK_SETTINGS  ci|shipped: the upload and log settings of both SDKs
 #             (fixtures/fieldwork/src/config.ts, default ci)
 #   REFERENCE_DEBUG  1 starts the reference SDK with its debug log, in the device log
+#   LIVE      1: the fixture sends to the real servers (create-fixture.sh), so
+#             the last start only waits for the SDKs to send
 #   LAUNCHES_FILE  where each launch adds its line (default
 #             <collector dir>/launches.ndjson)
 #   SAMPLE_DIR  iOS: samples the app with macOS `sample` during each walk
@@ -220,10 +222,12 @@ done
 # send did not finish. Its scenario is not a soak walk.
 set_scenario "flush-$PREFIX" "$SEED"
 start_app
+if [ "${LIVE:-0}" = 1 ]; then sleep 45; fi
 for _ in $(seq 1 90); do
+  [ "${LIVE:-0}" = 1 ] && break
   [ "$(walks_done)" -ge "$LAUNCHES" ] && break
   sleep 1
 done
-echo "walks that reached the collector: $(walks_done) of $LAUNCHES"
+[ "${LIVE:-0}" = 1 ] || echo "walks that reached the collector: $(walks_done) of $LAUNCHES"
 kill_app
 curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d '{"name":"none"}' > /dev/null

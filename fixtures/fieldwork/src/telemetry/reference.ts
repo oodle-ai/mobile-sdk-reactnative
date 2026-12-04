@@ -16,7 +16,15 @@ import {
   TextAndInputPrivacyLevel,
   TouchPrivacyLevel,
 } from '@datadog/mobile-react-native-session-replay';
-import { apiHost, collectorUrl, referenceConfig, referenceProbe, shippedSettings } from '../config';
+import {
+  apiHost,
+  collectorUrl,
+  oodleConfig,
+  referenceConfig,
+  referenceOwnServers,
+  referenceProbe,
+  shippedSettings,
+} from '../config';
 import type { Telemetry } from './types';
 
 // With both SDKs on, the reference SDK's XHR tracking also sees the Oodle SDK's
@@ -26,7 +34,8 @@ import type { Telemetry } from './types';
 const isOodleUpload = (xhr: XMLHttpRequest | undefined) =>
   !!xhr &&
   (!!(xhr as unknown as Record<string, unknown>).__oodleInternalRequest ||
-    !!xhr.responseURL?.startsWith(collectorUrl));
+    !!xhr.responseURL?.startsWith(collectorUrl) ||
+    !!xhr.responseURL?.startsWith(oodleConfig.endpoint));
 
 let enabled = false;
 let replayEnabled = false;
@@ -67,9 +76,9 @@ export const reference: Telemetry = {
         // The mock collector is plain HTTP. On Android, the reference SDK sends
         // only over TLS unless this is set; iOS does not read it.
         // The replay probe sends to the SDK's own servers.
-        ...(referenceProbe ? {} : { additionalConfiguration: { '_dd.needsClearTextHttp': true } }),
+        ...(referenceOwnServers ? {} : { additionalConfiguration: { '_dd.needsClearTextHttp': true } }),
         rumConfiguration: {
-          ...(referenceProbe ? {} : { customEndpoint: `${collectorUrl}/reference/rum` }),
+          ...(referenceOwnServers ? {} : { customEndpoint: `${collectorUrl}/reference/rum` }),
           applicationId: referenceConfig.applicationId,
           trackInteractions: true,
           useAccessibilityLabel: true,
@@ -92,7 +101,7 @@ export const reference: Telemetry = {
     await SessionReplay.enable({
       replaySampleRate: 100,
       // The mock collector measures the replay uploads of both SDKs.
-      ...(referenceProbe ? {} : { customEndpoint: `${collectorUrl}/reference/replay` }),
+      ...(referenceOwnServers ? {} : { customEndpoint: `${collectorUrl}/reference/replay` }),
       textAndInputPrivacyLevel: TextAndInputPrivacyLevel.MASK_ALL_INPUTS,
       imagePrivacyLevel: ImagePrivacyLevel.MASK_ALL,
       touchPrivacyLevel: TouchPrivacyLevel.SHOW,

@@ -88,4 +88,12 @@ if [ "${SKIP_COST:-0}" != 1 ]; then
     bash "$HERE/cost.sh" "$PLATFORM" "$OUT/cost"
   stop_collector
 fi
+if [ "${LIVE:-0}" = 1 ]; then
+  # One more launch with both SDKs, with a name that no other run has, for
+  # the check of what the reference servers stored.
+  start_collector "$OUT/check"
+  PROVIDER=both ROUND="check-$PLATFORM-${GITHUB_RUN_ID:-local}" LAUNCHES=1 TAPS=off SDK_SETTINGS=shipped \
+    bash "$HERE/soak.sh" "$PLATFORM" "$OUT/check"
+  stop_collector
+fi
 exit "$status"

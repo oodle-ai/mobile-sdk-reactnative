@@ -11,6 +11,9 @@
 # to the reference SDK's own servers with these credentials, with its debug
 # log on (the replay probe, scripts/ci/reference-replay-probe.sh). Otherwise
 # it sends to the mock collector, as in every other run.
+# With LIVE=1, both SDKs send to their real servers, with no debug log: the
+# reference SDK with the REFERENCE_PROBE_* values, Oodle with
+# OODLE_PERF_INSTANCE_ID, OODLE_PERF_RUM_KEY and OODLE_PERF_ENDPOINT.
 set -euo pipefail
 
 RN_VERSION="${1:?React Native version}"
@@ -74,16 +77,42 @@ if [ -n "${REFERENCE_PROBE_APPLICATION_ID:-}" ]; then
     site: process.env.REFERENCE_PROBE_SITE || "US1",
   }))')
 fi
+LIVE_ENV=null
+if [ "${LIVE:-0}" = 1 ]; then
+  LIVE_ENV=$(node -e '
+    const need = (n) => {
+      if (!process.env[n]) throw new Error(`${n} is not set`);
+      return process.env[n];
+    };
+    console.log(JSON.stringify({
+      oodle: {
+        instanceId: need("OODLE_PERF_INSTANCE_ID"),
+        apiKey: need("OODLE_PERF_RUM_KEY"),
+        endpoint: need("OODLE_PERF_ENDPOINT"),
+      },
+      reference: {
+        applicationId: need("REFERENCE_PROBE_APPLICATION_ID"),
+        clientToken: need("REFERENCE_PROBE_CLIENT_TOKEN"),
+        site: process.env.REFERENCE_PROBE_SITE || "US1",
+      },
+    }))')
+  REFERENCE_PROBE=null
+fi
 cat > src/fixture-env.ts <<TS
 // Written by scripts/ci/create-fixture.sh.
 export const fixtureEnv: {
   provider: 'none' | 'oodle' | 'reference' | 'both';
   autopilot: boolean;
   referenceProbe: { applicationId: string; clientToken: string; site: string } | null;
+  live: {
+    oodle: { instanceId: string; apiKey: string; endpoint: string };
+    reference: { applicationId: string; clientToken: string; site: string };
+  } | null;
 } = {
   provider: '$PROVIDER',
   autopilot: true,
   referenceProbe: $REFERENCE_PROBE,
+  live: $LIVE_ENV,
 };
 TS
 
