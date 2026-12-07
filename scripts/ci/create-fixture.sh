@@ -6,14 +6,8 @@
 # in one app, on each platform and React Native version.
 #
 # Usage: create-fixture.sh <react-native version> <sdk tarball> [none|oodle|reference|both]
-# With REFERENCE_PROBE_APPLICATION_ID, REFERENCE_PROBE_CLIENT_TOKEN and
-# REFERENCE_PROBE_SITE set, the fixture sends the data of the reference SDK
-# to the reference SDK's own servers with these credentials, with its debug
-# log on (the replay probe, scripts/ci/reference-replay-probe.sh). Otherwise
-# it sends to the mock collector, as in every other run.
-# With LIVE=1, both SDKs send to their real servers, with no debug log: the
-# reference SDK with the REFERENCE_PROBE_* values, Oodle with
-# OODLE_PERF_INSTANCE_ID, OODLE_PERF_RUM_KEY and OODLE_PERF_ENDPOINT.
+# The environment can send the SDKs to their real servers: see
+# write-fixture-env.mjs.
 set -euo pipefail
 
 RN_VERSION="${1:?React Native version}"
@@ -51,20 +45,14 @@ retry npm install --no-audit --no-fund "$TARBALL" \
   "@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION" \
   "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION"
 
-cp "$REPO/fixtures/fieldwork/babel.config.js" babel.config.js
-cp "$REPO/fixtures/fieldwork/App.tsx" App.tsx
-rm -rf src
-cp -R "$REPO/fixtures/fieldwork/src" src
+# fixtures/fieldwork has the paths of the app.
+cp -R "$REPO/fixtures/fieldwork/." .
 node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
 
 # Turn on R8 in release builds, so the consumer keep rules of both SDKs
 # are checked. The template ships with R8 off.
 sed -i.bak 's/enableProguardInReleaseBuilds = false/enableProguardInReleaseBuilds = true/' android/app/build.gradle
 grep -q 'enableProguardInReleaseBuilds = true' android/app/build.gradle
-
-# The release app sends to the mock collector over plain HTTP.
-mkdir -p android/app/src/release
-cp "$REPO/fixtures/fieldwork/android/app/src/release/AndroidManifest.xml" android/app/src/release/
 
 npx tsc --noEmit
 

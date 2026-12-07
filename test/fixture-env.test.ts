@@ -8,7 +8,7 @@ const LIVE = { ...PROBE, LIVE: '1', OODLE_PERF_INSTANCE_ID: 'id', OODLE_PERF_RUM
 
 describe('fixture settings', () => {
   it('uses the mock collector with no credentials, also when they are empty', () => {
-    const expected = { provider: 'both', autopilot: true, referenceProbe: null, live: null };
+    const expected = { provider: 'both', referenceProbe: null, live: null };
     expect(fixtureEnv('both', {})).toEqual(expected);
     expect(fixtureEnv('both', { LIVE: '0', REFERENCE_PROBE_APPLICATION_ID: '' })).toEqual(expected);
   });
@@ -35,5 +35,4 @@ describe('fixture settings', () => {
   it('stops on an unknown provider', () => {
     expect(() => fixtureEnv('other', {})).toThrow('Unknown provider');
   });
-
 });
