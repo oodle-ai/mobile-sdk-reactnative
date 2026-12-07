@@ -45,6 +45,14 @@ const OFFLINE_ACTIONS = 3;
 const GARBAGE_SCENARIO = 'collector-garbage';
 
 /**
+ * How long the app waits for its scenario. A CI simulator can stall for
+ * some seconds at a start. With 2 s, a launch then ran with no scenario,
+ * and the checks found no walk for it. With no collector, the request
+ * fails at once, so the app does not wait this long.
+ */
+const SCENARIO_TIMEOUT_MS = 10_000;
+
+/**
  * Reads what CI wants this start of the app to do, from the mock
  * collector (scripts/ci/scenarios.sh sets it). When the collector does not
  * answer, the app starts as usual.
@@ -53,7 +61,7 @@ export async function fetchScenario(): Promise<Scenario> {
   try {
     const res = await Promise.race([
       fetch(`${collectorUrl}/fixture/scenario`),
-      wait(2000).then(() => {
+      wait(SCENARIO_TIMEOUT_MS).then(() => {
         throw new Error('timeout');
       }),
     ]);
