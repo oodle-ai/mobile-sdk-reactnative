@@ -50,9 +50,14 @@ const SIGNALS = [
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const round = (v) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
 
+// An app with no SDK uploads nothing, so its bar says nothing.
+const UPLOADS = new Set(['requests', 'events_kb', 'replay_kb']);
+
 function chart(title, field, groups) {
-  const sdks = SDKS.filter(([id]) => groups.some((g) => g.rows.some((r) => r.provider === id && typeof r[field] === 'number')));
+  const sdks = SDKS.filter(([id]) => !(id === 'none' && UPLOADS.has(field))).filter(([id]) => groups.some((g) => g.rows.some((r) => r.provider === id && typeof r[field] === 'number')));
   if (!sdks.length) return '';
+  const values = groups.flatMap((g) => g.rows.filter((r) => sdks.some(([id]) => id === r.provider)).map((r) => r[field]));
+  if (values.every((v) => !v)) return `<figure><figcaption>${escape(title)}</figcaption>0 in every setup at every load.</figure>`;
   const value = (g, id) => g.rows.find((r) => r.provider === id);
   const max = Math.max(...groups.flatMap((g) => g.rows.map((r) => r[`${field}_range`]?.max ?? r[field] ?? 0)), 1e-9);
   const [w, h, bar] = [Math.max(360, groups.length * (sdks.length * 46 + 30)), 220, 40];
@@ -83,7 +88,7 @@ for (const platform of new Set(inputs.map((i) => i.platform))) {
       .map((i) => ({ load: i.load, rows: i.rows.filter((r) => r.replay === replay) }))
       .filter((g) => g.rows.length);
     if (!groups.length) continue;
-    body += `<h2>${escape(platform)}, replay ${escape(replay)}</h2>${SIGNALS.map(([f, t]) => chart(t, f, groups)).join('')}`;
+    body += `<h2>${escape(platform)}, replay ${escape(replay)}</h2>${SIGNALS.filter(([f]) => !(f === 'replay_kb' && replay === 'off')).map(([f, t]) => chart(t, f, groups)).join('')}`;
   }
 }
 fs.writeFileSync(

@@ -48,6 +48,12 @@
 #   SDK_SETTINGS  ci|shipped: the upload and log settings of both SDKs
 #             (fixtures/fieldwork/src/config.ts, default ci)
 #   REFERENCE_DEBUG  1 starts the reference SDK with its debug log, in the device log
+#   LIVE      1: the fixture sends to the real servers (create-fixture.sh), so
+#             the last start only waits for the SDKs to send
+#   LAUNCH_SECONDS  how long each launch stays in front (default: enough for
+#             the steps). With more STEPS than fit, the walk goes on all the time.
+#   SERIES_S  reads CPU and memory each SERIES_S seconds while the app is in
+#             front, into <collector dir>/series.ndjson (default: off)
 #   LAUNCHES_FILE  where each launch adds its line (default
 #             <collector dir>/launches.ndjson)
 #   SAMPLE_DIR  iOS: samples the app with macOS `sample` during each walk
@@ -79,7 +85,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # A walk waits from 0.4 to 1.2 s before each step, after 3 s for the first
 # view, and sends its last action 1 s after the last step. The rest is
 # time to start.
-LAUNCH_SECONDS=$((8 + (STEPS * STEP_MS * 3 / 2 + 999) / 1000))
+LAUNCH_SECONDS="${LAUNCH_SECONDS:-$((8 + (STEPS * STEP_MS * 3 / 2 + 999) / 1000))}"
+SERIES_S="${SERIES_S:-}"
 PREFIX="$PROVIDER-$REPLAY-r$ROUND"
 REPLAY_JSON=$([ "$REPLAY" = off ] && echo false || echo true)
 DEBUG_JSON=$([ "${REFERENCE_DEBUG:-0}" = 1 ] && echo true || echo false)
@@ -122,6 +129,17 @@ fi
 sleep_until() {
   local d=$(($1 - SECONDS))
   if [ "$d" -gt 0 ]; then sleep "$d"; fi
+}
+
+# One reading of the running app, <t> seconds after its start. The counters
+# are totals since the process started: series.mjs takes the differences.
+series_sample() {
+  local cpu threads mem
+  cpu=$(cpu_ms "$pid")
+  threads=$(thread_cpu_json "$pid")
+  mem=$(mem_kb "$pid")
+  printf '{"platform":"%s","provider":"%s","replay":"%s","name":"%s","t_s":%d,"cpu_ms":%s,"threads":%s,"mem_kb":%s}\n' \
+    "$PLATFORM" "$PROVIDER" "$REPLAY" "$name" "$1" "${cpu:-null}" "${threads:-null}" "${mem:-null}" >> "$OUT/series.ndjson"
 }
 
 # The tabs that CI taps: one of these, then Home.
@@ -184,6 +202,14 @@ for i in $(seq 1 "$LAUNCHES"); do
       offset=$((offset + 4))
     done
   fi
+  if [ -n "$SERIES_S" ]; then
+    at=$((SECONDS - started + SERIES_S))
+    while [ "$at" -le "$LAUNCH_SECONDS" ]; do
+      sleep_until $((started + at))
+      series_sample $((SECONDS - started))
+      at=$((at + SERIES_S))
+    done
+  fi
   sleep_until $((started + LAUNCH_SECONDS))
   if [ -n "$sampler" ]; then wait "$sampler" || true; fi
   # A killed app is measured before the kill. The other ends are measured
@@ -220,10 +246,12 @@ done
 # send did not finish. Its scenario is not a soak walk.
 set_scenario "flush-$PREFIX" "$SEED"
 start_app
+if [ "${LIVE:-0}" = 1 ]; then sleep 45; fi
 for _ in $(seq 1 90); do
+  [ "${LIVE:-0}" = 1 ] && break
   [ "$(walks_done)" -ge "$LAUNCHES" ] && break
   sleep 1
 done
-echo "walks that reached the collector: $(walks_done) of $LAUNCHES"
+[ "${LIVE:-0}" = 1 ] || echo "walks that reached the collector: $(walks_done) of $LAUNCHES"
 kill_app
 curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d '{"name":"none"}' > /dev/null

@@ -31,11 +31,15 @@ export const collectorUrl = `http://${host}:4318`;
 export const apiHost = host;
 export const apiUrl = `http://${host}:4319/api`;
 
+/** The real servers of both SDKs (LIVE=1 in create-fixture.sh), or null. */
+const live = fixtureEnv.live;
+
 export const oodleConfig = {
   instanceId: 'fixture',
   apiKey: 'fixture-rum-key',
   endpoint: collectorUrl,
   env: 'ci',
+  ...live?.oodle,
 };
 
 /**
@@ -48,7 +52,12 @@ export const referenceProbe = fixtureEnv.referenceProbe;
 // Placeholder credentials: the reference SDK checks only their form. Its
 // uploads go to the mock collector (customEndpoint in
 // telemetry/reference.ts), which does not check them.
-export const referenceConfig = referenceProbe
+/** True when the reference SDK sends to its own servers. */
+export const referenceOwnServers = !!(referenceProbe || live);
+
+export const referenceConfig = live
+  ? { ...live.reference, env: 'perf' }
+  : referenceProbe
   ? { ...referenceProbe, env: 'replay-probe' }
   : {
       clientToken: 'pub-fixture-placeholder-token',

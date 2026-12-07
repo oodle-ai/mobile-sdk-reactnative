@@ -112,6 +112,10 @@ function roundsOf(provider, replay, group) {
   return rounds;
 }
 
+// With LIVE=1 the SDKs send to their own servers: the collector sees no
+// upload, so requests, bytes and lag are not measured.
+const live = process.env.LIVE === '1';
+
 const groups = new Map();
 for (const [key, group] of groupBy(launches, (l) => `${l.provider}|${l.replay}`)) {
   const [provider, replay] = key.split('|');
@@ -148,6 +152,7 @@ for (const g of groups.values()) {
   );
   row.lag_p50_ms = percentile(lags, 50);
   row.lag_p95_ms = percentile(lags, 95);
+  if (live) for (const field of NETWORK) row[field] = null;
   rows.push(row);
 }
 
@@ -285,7 +290,7 @@ if (framesReset) {
 // An SDK that sent no replay in launches with replay on did no replay
 // work, so its numbers there are not comparable with the other SDK's.
 for (const r of rows) {
-  if (r.provider !== 'none' && r.replay === 'on' && !r.replay_kb) {
+  if (!live && r.provider !== 'none' && r.replay === 'on' && !r.replay_kb) {
     lines.push(
       '',
       `**${r.provider} sent no replay with replay on**, so its CPU, memory and bytes in that row leave out replay work: they are lower than in an app where its replay records.`,
@@ -298,6 +303,7 @@ lines.push(
     ? 'The simulator runs on the host CPU and GPU: compare the SDKs with each other, not with a phone. It gives no frames. The JS thread is the thread that React Native names com.facebook.react.JavaScript (thread-cpu.py).'
     : 'The CI emulator renders in software: janky frames and first frame are rough. Measure them on a real device before quoting them.',
 );
+if (live) lines.push('', '**Live servers**: both SDKs sent to their own servers, so requests, bytes and lag are not measured.');
 if (!rows.length) lines.push('', 'No launches found.');
 fs.writeFileSync(path.join(out, 'cost.json'), JSON.stringify({ platform, settings, rows, added, frames_reset: framesReset }, null, 2));
 writeReport(out, 'cost.md', lines.join('\n') + '\n');

@@ -21,6 +21,10 @@
 #   SKIP_CRASH=1, SKIP_PARITY=1 or SKIP_COST=1 to leave out a part, SIMULATOR (iOS), and
 #   the variables of soak.sh and cost.sh. COST_STEPS, COST_STEP_MS,
 #   COST_ROWS and COST_VITALS set the load and the measures of the cost part only.
+#   ENDURANCE_MIN (minutes) replaces the cost part with one long walk for
+#   each of PROVIDERS, read each SERIES_S seconds (default 10), and
+#   series.mjs draws CPU and memory over time. One launch each: it shows
+#   trends, not small differences.
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -82,10 +86,30 @@ if [ "${SKIP_PARITY:-0}" != 1 ]; then
   stop_collector
   node "$HERE/parity.mjs" --out "$OUT/parity" --platform "$PLATFORM" --replay "$REPLAY" || status=1
 fi
-if [ "${SKIP_COST:-0}" != 1 ]; then
+if [ -n "${ENDURANCE_MIN:-}" ]; then
+  start_collector "$OUT/endurance"
+  # More steps than fit in the time, so each walk goes on until the end.
+  step_ms="${COST_STEP_MS:-800}"
+  for provider in ${PROVIDERS:-none oodle reference}; do
+    PROVIDER="$provider" ROUND=endurance LAUNCHES=1 TAPS=off SDK_SETTINGS=shipped ORDER=oodle-first \
+      LAUNCH_SECONDS=$((ENDURANCE_MIN * 60)) SERIES_S="${SERIES_S:-10}" \
+      STEPS=$((ENDURANCE_MIN * 60000 * 2 / step_ms)) STEP_MS="$step_ms" ROWS="${COST_ROWS:-0}" \
+      bash "$HERE/soak.sh" "$PLATFORM" "$OUT/endurance"
+  done
+  stop_collector
+  node "$HERE/series.mjs" --out "$OUT/endurance/series.html" "$OUT/endurance/series.ndjson"
+elif [ "${SKIP_COST:-0}" != 1 ]; then
   start_collector "$OUT/cost"
   STEPS="${COST_STEPS:-12}" STEP_MS="${COST_STEP_MS:-800}" VITALS="${COST_VITALS:-off}" ROWS="${COST_ROWS:-0}" ORDER=alternate \
     bash "$HERE/cost.sh" "$PLATFORM" "$OUT/cost"
+  stop_collector
+fi
+if [ "${LIVE:-0}" = 1 ]; then
+  # One more launch with both SDKs, with a name that no other run has, for
+  # the check of what the reference servers stored.
+  start_collector "$OUT/check"
+  PROVIDER=both ROUND="check-$PLATFORM-${GITHUB_RUN_ID:-local}" LAUNCHES=1 TAPS=off SDK_SETTINGS=shipped \
+    bash "$HERE/soak.sh" "$PLATFORM" "$OUT/check"
   stop_collector
 fi
 exit "$status"
