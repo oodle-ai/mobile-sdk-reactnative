@@ -12,7 +12,7 @@ const { TICK_MS, startLongTaskTracking, stopLongTaskTracking } = await import('.
 let now = 1_000_000;
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   emitted.length = 0;
 });
@@ -43,6 +43,14 @@ describe('long tasks', () => {
     const duration = emitted[0].long_task_duration_ms as number;
     expect(Math.abs(duration - 400)).toBeLessThanOrEqual(TICK_MS / 2);
     expect(Math.abs(Date.parse(emitted[0].timestamp as string) - start)).toBeLessThanOrEqual(TICK_MS / 2);
+  });
+
+  // A repeating timer can queue ticks while the JS thread is busy. They
+  // run one after another when it is free.
+  it('reports a block once when ticks queued during it run together', () => {
+    block(0, 400);
+    vi.advanceTimersByTime(TICK_MS * 8);
+    expect(emitted).toHaveLength(1);
   });
 
   it('sends no long task for a block shorter than the threshold', () => {

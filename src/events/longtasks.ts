@@ -2,13 +2,14 @@ import { getConfig } from '../core/config';
 import { isSessionSampled } from '../core/session';
 import { emit } from './emit';
 import { isoTime } from '../core/clock';
-import { safeTimeout } from '../core/guard';
+import { safeInterval } from '../core/guard';
 
 /**
  * A timer that should fire every TICK_MS. It runs only in the foreground,
  * in a sampled session. When the JS thread is busy the timer fires late.
  * A timer is used rather than a frame callback so an idle app does not
- * wake the JS thread on every frame.
+ * wake the JS thread on every frame. It is one repeating timer: a new
+ * timer for each tick costs more JS thread time, 20 times a second.
  *
  * The block ends when the late tick runs. It starts between the last tick
  * and one tick after it, and the timer cannot tell where. The time since
@@ -18,7 +19,7 @@ import { safeTimeout } from '../core/guard';
  */
 export const TICK_MS = 50;
 
-let timer: ReturnType<typeof setTimeout> | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
 /** When the last tick ran: the JS thread was free then. */
 let lastRun = 0;
 
@@ -38,7 +39,6 @@ function tick() {
     );
   }
   lastRun = now;
-  timer = safeTimeout(tick, TICK_MS);
 }
 
 export function startLongTaskTracking() {
@@ -46,11 +46,11 @@ export function startLongTaskTracking() {
   // The events of a session that is not sampled are not sent.
   if (!isSessionSampled()) return;
   lastRun = Date.now();
-  timer = safeTimeout(tick, TICK_MS);
+  timer = safeInterval(tick, TICK_MS);
 }
 
 export function stopLongTaskTracking() {
-  if (timer) clearTimeout(timer);
+  if (timer) clearInterval(timer);
   timer = null;
 }
 
