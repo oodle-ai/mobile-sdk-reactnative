@@ -1,7 +1,7 @@
 // The settings that scripts/ci/create-fixture.sh writes into the fixture.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error: a plain JS module of the CI scripts.
-import { fixtureEnv, fixtureEnvSource } from '../scripts/ci/write-fixture-env.mjs';
+import { fixtureEnv } from '../scripts/ci/write-fixture-env.mjs';
 
 const PROBE = { REFERENCE_PROBE_APPLICATION_ID: 'app', REFERENCE_PROBE_CLIENT_TOKEN: 'token' };
 const LIVE = { ...PROBE, LIVE: '1', OODLE_PERF_INSTANCE_ID: 'id', OODLE_PERF_RUM_KEY: 'key', OODLE_PERF_ENDPOINT: 'url' };
@@ -36,9 +36,4 @@ describe('fixture settings', () => {
     expect(() => fixtureEnv('other', {})).toThrow('Unknown provider');
   });
 
-  it('keeps a value with quotes as a string in the source', () => {
-    const value = fixtureEnv('reference', { REFERENCE_PROBE_APPLICATION_ID: `a'"\n` });
-    const source: string = fixtureEnvSource(value);
-    expect(JSON.parse(source.slice(source.indexOf('= {') + 2, source.lastIndexOf(';')))).toEqual(value);
-  });
 });

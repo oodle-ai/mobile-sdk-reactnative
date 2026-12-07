@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes src/fixture-env.ts of the fixture app (create-fixture.sh).
+// Writes src/fixture-env.json of the fixture app (create-fixture.sh).
 //
 // Usage: write-fixture-env.mjs <none|oodle|reference|both> <output file>
 // Environment: with REFERENCE_PROBE_APPLICATION_ID,
@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const PROVIDERS = ['none', 'oodle', 'reference', 'both'];
 
-/** The FixtureEnv (fixtures/fieldwork/src/fixture-env-types.ts) for `env`. */
+/** The FixtureEnv (fixtures/fieldwork/src/fixture-env.ts) for `env`. */
 export function fixtureEnv(provider, env) {
   if (!PROVIDERS.includes(provider)) throw new Error(`Unknown provider: ${provider}`);
   const need = (name) => {
@@ -43,20 +43,9 @@ export function fixtureEnv(provider, env) {
   return { provider, autopilot: true, referenceProbe, live };
 }
 
-/** The source of src/fixture-env.ts. JSON keeps the values safe in it. */
-export function fixtureEnvSource(value) {
-  return [
-    '// Written by scripts/ci/write-fixture-env.mjs.',
-    "import type { FixtureEnv } from './fixture-env-types';",
-    '',
-    `export const fixtureEnv: FixtureEnv = ${JSON.stringify(value, null, 2)};`,
-    '',
-  ].join('\n');
-}
-
 // realpath: Node gives import.meta.url with symlinks resolved.
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const [provider, out] = process.argv.slice(2);
   if (!out) throw new Error('Usage: write-fixture-env.mjs <provider> <output file>');
-  fs.writeFileSync(out, fixtureEnvSource(fixtureEnv(provider, process.env)));
+  fs.writeFileSync(out, `${JSON.stringify(fixtureEnv(provider, process.env), null, 2)}\n`);
 }

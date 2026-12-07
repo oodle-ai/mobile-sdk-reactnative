@@ -55,7 +55,7 @@ cp "$REPO/fixtures/fieldwork/babel.config.js" babel.config.js
 cp "$REPO/fixtures/fieldwork/App.tsx" App.tsx
 rm -rf src
 cp -R "$REPO/fixtures/fieldwork/src" src
-node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.ts
+node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
 
 # Turn on R8 in release builds, so the consumer keep rules of both SDKs
 # are checked. The template ships with R8 off.

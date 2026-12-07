@@ -1,3 +1,7 @@
+// The settings of this build. scripts/ci/create-fixture.sh writes
+// fixture-env.json (scripts/ci/write-fixture-env.mjs).
+import values from './fixture-env.json';
+
 /** The credentials of the reference SDK for its own servers. */
 export interface ReferenceCredentials {
   applicationId: string;
@@ -5,7 +9,7 @@ export interface ReferenceCredentials {
   site: string;
 }
 
-/** What scripts/ci/write-fixture-env.mjs writes into src/fixture-env.ts. */
+/** The form of fixture-env.json. */
 export interface FixtureEnv {
   provider: 'none' | 'oodle' | 'reference' | 'both';
   autopilot: boolean;
@@ -17,3 +21,5 @@ export interface FixtureEnv {
     reference: ReferenceCredentials;
   } | null;
 }
+
+export const fixtureEnv = values as FixtureEnv;
