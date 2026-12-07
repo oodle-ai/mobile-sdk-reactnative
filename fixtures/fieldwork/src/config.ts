@@ -1,10 +1,28 @@
 import { Platform } from 'react-native';
-import { fixtureEnv } from './fixture-env';
+import values from './fixture-env.json';
 
 export type TelemetryProvider = 'none' | 'oodle' | 'reference' | 'both';
 
-export const telemetryProvider: TelemetryProvider = fixtureEnv.provider;
-export const autopilot: boolean = fixtureEnv.autopilot;
+/** The credentials of the reference SDK for its own servers. */
+interface ReferenceCredentials {
+  applicationId: string;
+  clientToken: string;
+  site: string;
+}
+
+// The settings of this build: scripts/ci/write-fixture-env.mjs writes them.
+const fixtureEnv = values as {
+  provider: TelemetryProvider;
+  /** Set for the replay probe: only the reference SDK uses its own servers. */
+  referenceProbe: ReferenceCredentials | null;
+  /** Set with LIVE=1: both SDKs use their own servers. */
+  live: {
+    oodle: { instanceId: string; apiKey: string; endpoint: string };
+    reference: ReferenceCredentials;
+  } | null;
+};
+
+export const telemetryProvider = fixtureEnv.provider;
 
 /**
  * The upload and log settings of both SDKs. `ci` (the default): small,
@@ -31,7 +49,7 @@ export const collectorUrl = `http://${host}:4318`;
 export const apiHost = host;
 export const apiUrl = `http://${host}:4319/api`;
 
-/** The real servers of both SDKs (LIVE=1 in create-fixture.sh), or null. */
+/** The real servers of both SDKs (LIVE=1 in write-fixture-env.mjs), or null. */
 const live = fixtureEnv.live;
 
 export const oodleConfig = {

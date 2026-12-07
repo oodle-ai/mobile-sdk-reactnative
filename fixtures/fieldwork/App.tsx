@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { runAutopilot, type Tab } from './src/autopilot';
-import { autopilot } from './src/config';
 import { demoUser } from './src/model';
 import { Comms } from './src/screens/Comms';
 import { Home } from './src/screens/Home';
@@ -67,7 +66,7 @@ export default function App() {
   useEffect(() => {
     if (!ready) return undefined;
     if (scenario.name !== 'none') return runScenario(scenario, setTab);
-    return autopilot ? runAutopilot(setTab) : undefined;
+    return runAutopilot(setTab);
   }, [ready, scenario]);
 
   return (
