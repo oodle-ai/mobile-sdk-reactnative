@@ -43,6 +43,9 @@ on:
       live:
         description: 'on: cost with replay, both SDKs sending to their real servers'
         default: 'off'
+      endurance_min:
+        description: Minutes of one long walk for each SDK, charted over time, in place of the cost rounds (empty for none)
+        default: ''
       vitals:
         description: Measure the app's responsiveness (on or off)
         default: 'off'
@@ -51,7 +54,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}
   cancel-in-progress: true
 
 env:
@@ -63,6 +66,7 @@ env:
   COST_STEP_MS: ${{ inputs.step_ms || '800' }}
   COST_ROWS: ${{ inputs.rows || '0' }}
   COST_VITALS: ${{ inputs.vitals || 'off' }}
+  ENDURANCE_MIN: ${{ inputs.endurance_min }}
 
 jobs:
   sdk:
@@ -173,6 +177,8 @@ jobs:
             ${{ runner.temp }}/compare/cost/cost.md
             ${{ runner.temp }}/compare/cost/launches.ndjson
             ${{ runner.temp }}/compare/cost/vitals.ndjson
+            ${{ runner.temp }}/compare/endurance/series.ndjson
+            ${{ runner.temp }}/compare/endurance/series.html
             ${{ runner.temp }}/compare/check
           retention-days: 1
 
@@ -290,5 +296,7 @@ jobs:
             ${{ runner.temp }}/compare/cost/cost.md
             ${{ runner.temp }}/compare/cost/launches.ndjson
             ${{ runner.temp }}/compare/cost/vitals.ndjson
+            ${{ runner.temp }}/compare/endurance/series.ndjson
+            ${{ runner.temp }}/compare/endurance/series.html
             ${{ runner.temp }}/compare/check
           retention-days: 1
