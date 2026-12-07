@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Long task detection uses one repeating timer, not a new timer each
+  50 ms. What it reports does not change. The saving in JS thread time
+  is too small to measure in a whole launch.
+
 ## 0.1.7
 
 ### Native crashes, ANRs and hangs
