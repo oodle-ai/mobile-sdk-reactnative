@@ -51,70 +51,11 @@ retry npm install --no-audit --no-fund "$TARBALL" \
   "@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION" \
   "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION"
 
-# The reference SDK finds taps through its Babel plugin. Its tracking
-# without the plugin is deprecated since its v3.0.0 and recorded no tap in
-# the fixture, so the comparison set it up as that SDK tells its users to.
-# The plugin wraps the press handlers of Pressable and the Touchables at
-# build time, in every launch; with the reference SDK off, a wrapper only
-# calls the handler. It names a tap as Oodle does: Pressable ("Orders").
-cat > babel.config.js <<'JS'
-// Written by scripts/ci/create-fixture.sh.
-module.exports = {
-  presets: ['module:@react-native/babel-preset'],
-  plugins: ['@datadog/mobile-react-native-babel-plugin'],
-};
-JS
-
+cp "$REPO/fixtures/fieldwork/babel.config.js" babel.config.js
 cp "$REPO/fixtures/fieldwork/App.tsx" App.tsx
 rm -rf src
 cp -R "$REPO/fixtures/fieldwork/src" src
-# JSON keeps the values safe in the TypeScript source.
-REFERENCE_PROBE=null
-if [ -n "${REFERENCE_PROBE_APPLICATION_ID:-}" ]; then
-  REFERENCE_PROBE=$(node -e 'console.log(JSON.stringify({
-    applicationId: process.env.REFERENCE_PROBE_APPLICATION_ID,
-    clientToken: process.env.REFERENCE_PROBE_CLIENT_TOKEN ?? "",
-    site: process.env.REFERENCE_PROBE_SITE || "US1",
-  }))')
-fi
-LIVE_ENV=null
-if [ "${LIVE:-0}" = 1 ]; then
-  LIVE_ENV=$(node -e '
-    const need = (n) => {
-      if (!process.env[n]) throw new Error(`${n} is not set`);
-      return process.env[n];
-    };
-    console.log(JSON.stringify({
-      oodle: {
-        instanceId: need("OODLE_PERF_INSTANCE_ID"),
-        apiKey: need("OODLE_PERF_RUM_KEY"),
-        endpoint: need("OODLE_PERF_ENDPOINT"),
-      },
-      reference: {
-        applicationId: need("REFERENCE_PROBE_APPLICATION_ID"),
-        clientToken: need("REFERENCE_PROBE_CLIENT_TOKEN"),
-        site: process.env.REFERENCE_PROBE_SITE || "US1",
-      },
-    }))')
-  REFERENCE_PROBE=null
-fi
-cat > src/fixture-env.ts <<TS
-// Written by scripts/ci/create-fixture.sh.
-export const fixtureEnv: {
-  provider: 'none' | 'oodle' | 'reference' | 'both';
-  autopilot: boolean;
-  referenceProbe: { applicationId: string; clientToken: string; site: string } | null;
-  live: {
-    oodle: { instanceId: string; apiKey: string; endpoint: string };
-    reference: { applicationId: string; clientToken: string; site: string };
-  } | null;
-} = {
-  provider: '$PROVIDER',
-  autopilot: true,
-  referenceProbe: $REFERENCE_PROBE,
-  live: $LIVE_ENV,
-};
-TS
+node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.ts
 
 # Turn on R8 in release builds, so the consumer keep rules of both SDKs
 # are checked. The template ships with R8 off.
@@ -122,16 +63,7 @@ sed -i.bak 's/enableProguardInReleaseBuilds = false/enableProguardInReleaseBuild
 grep -q 'enableProguardInReleaseBuilds = true' android/app/build.gradle
 
 # The release app sends to the mock collector over plain HTTP.
-python3 - <<'PY'
-import re
-p = 'android/app/src/main/AndroidManifest.xml'
-s = open(p).read()
-if 'usesCleartextTraffic=' in s:
-    s = re.sub(r'android:usesCleartextTraffic="[^"]*"', 'android:usesCleartextTraffic="true"', s)
-else:
-    s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
-open(p, 'w').write(s)
-PY
+python3 "$REPO/scripts/ci/allow-cleartext.py" android/app/src/main/AndroidManifest.xml
 
 npx tsc --noEmit
 
