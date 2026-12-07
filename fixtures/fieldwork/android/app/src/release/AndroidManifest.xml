@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scripts/ci/create-fixture.sh copies this file into the fixture app.
+     The release app sends to the mock collector over plain HTTP. The
+     Android build merges this file over the main manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+  <application
+      android:usesCleartextTraffic="true"
+      tools:replace="android:usesCleartextTraffic" />
+</manifest>

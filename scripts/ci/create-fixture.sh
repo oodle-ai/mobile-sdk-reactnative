@@ -63,7 +63,8 @@ sed -i.bak 's/enableProguardInReleaseBuilds = false/enableProguardInReleaseBuild
 grep -q 'enableProguardInReleaseBuilds = true' android/app/build.gradle
 
 # The release app sends to the mock collector over plain HTTP.
-python3 "$REPO/scripts/ci/allow-cleartext.py" android/app/src/main/AndroidManifest.xml
+mkdir -p android/app/src/release
+cp "$REPO/fixtures/fieldwork/android/app/src/release/AndroidManifest.xml" android/app/src/release/
 
 npx tsc --noEmit
 
