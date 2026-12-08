@@ -81,7 +81,7 @@ summary() {
   echo '| Setup | Trials | Reference SDK lost | Oodle lost |'
   echo '|---|---|---|---|'
   awk '{ t[$1]++; if ($4 == "reference=no") r[$1]++; if ($5 == "oodle=no") o[$1]++ }
-    END { for (s in t) printf "| %s | %d | %d | %s |\n", s, t[s], r[s], s == "reference-only" ? "-" : o[s] + 0 }' "$RESULTS"
+    END { for (s in t) printf "| %s | %d | %d | %s |\n", s, t[s], r[s], (s == "reference-only" ? "-" : o[s] + 0) }' "$RESULTS"
 }
 summary | tee "$OUT/trials.md"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/trials.md" >> "$GITHUB_STEP_SUMMARY"; fi
