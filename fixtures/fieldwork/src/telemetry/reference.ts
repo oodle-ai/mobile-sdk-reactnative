@@ -84,6 +84,9 @@ export const reference: Telemetry = {
           useAccessibilityLabel: true,
           trackResources: true,
           resourceEventMapper: (event) => (isOodleUpload(event.resourceContext) ? null : event),
+          // On iOS, Oodle sends from native code. The mapper above does not see
+          // those requests; this list keeps them out of the native tracking.
+          nativeIosResourceTrackingDisallowList: [`${collectorUrl}/v1/rum/*`, `${oodleConfig.endpoint}/v1/rum/*`],
           trackErrors: true,
           firstPartyHosts: [
             { match: apiHost, propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT] },
