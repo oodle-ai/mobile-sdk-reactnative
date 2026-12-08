@@ -96,7 +96,9 @@ keeps these rules (`src/core/transport.ts`):
   Android.
 - iOS keeps the app running in the background for the last uploads (the
   upload window, at most 30 s). JS ends it when nothing waits to be sent
-  for `RELEASE_QUIET_MS` (`releaseUploadWindowWhenSent`). While the app
+  for `RELEASE_QUIET_MS` (`releaseUploadWindowWhenSent`), after one flush
+  for events from after the last one, and never while sends are held for a
+  fatal error. While the app
   runs there, the frame-based long task monitor of the reference SDK
   reports its slow callbacks as long tasks: about 25 for each trip to the
   background in the comparison runs with the full window.

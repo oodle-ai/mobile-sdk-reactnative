@@ -53,7 +53,9 @@ const OUTBOX_KEY = 'outbox';
 /**
  * How long there must be nothing to send before the app gives up its time
  * in the background (releaseUploadWindowWhenSent). An app request that
- * ends in this time still has its event sent.
+ * ends in this time still has its event sent. One that ends later gets no
+ * time from the SDK: its event and its span are recorded only if the app
+ * runs again.
  */
 export const RELEASE_QUIET_MS = 1000;
 /** The `sdk_name` of the envelope header, so the collector can tell this SDK from the browser SDK. */
@@ -152,6 +154,8 @@ let restorePending = false;
 const rateLimitedUntil = new Map<string, number>();
 /** True while the app is in the background and still holds its upload window. */
 let releasePending = false;
+/** One flush for late events on each trip to the background. */
+let lateFlushDone = false;
 let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
 function xhrPost(
@@ -569,9 +573,14 @@ async function sendBody(item: RetryItem): Promise<void> {
  * callback there as a long task.
  *
  * A body that waits to be sent again keeps the window, to its full length.
+ * Events from after the last flush get one flush. Later ones are written to
+ * the outbox and go with the next flush: a flush for each of them would hold
+ * the window, and send each second, in an app that stays busy in the
+ * background.
  */
 export function releaseUploadWindowWhenSent() {
   releasePending = true;
+  lateFlushDone = false;
   scheduleRelease();
 }
 
@@ -596,9 +605,16 @@ function scheduleRelease() {
 function releaseUploadWindow() {
   releaseTimer = null;
   if (!releasePending || waitsForSend()) return;
-  if (hasQueuedItems() && getConfig() && canSend() && !sendsHeld) {
-    // Events from after the last flush. Their answer comes back here.
+  // A fatal error is on its way to the app's handlers. The app must run
+  // until they are done.
+  if (sendsHeld) return;
+  if (!lateFlushDone && hasQueuedItems() && getConfig() && canSend()) {
+    lateFlushDone = true;
     flush();
+    // The app can end before the answer comes: the body goes to disk now.
+    persistOutbox({ sync: true });
+    // The answer schedules the release. With no body, nothing else does.
+    scheduleRelease();
     return;
   }
   releasePending = false;
