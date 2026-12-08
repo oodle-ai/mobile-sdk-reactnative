@@ -46,6 +46,9 @@ on:
       endurance_min:
         description: Minutes of one long walk for each SDK, charted over time, in place of the cost rounds (empty for none)
         default: ''
+      crash_trials:
+        description: JS fatal trials for each setup, in place of all other parts (empty for none)
+        default: ''
       vitals:
         description: Measure the app's responsiveness (on or off)
         default: 'off'
@@ -54,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -67,6 +70,7 @@ env:
   COST_ROWS: ${{ inputs.rows || '0' }}
   COST_VITALS: ${{ inputs.vitals || 'off' }}
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
+  CRASH_TRIALS: ${{ inputs.crash_trials }}
 
 jobs:
   sdk:

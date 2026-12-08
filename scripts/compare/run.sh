@@ -75,6 +75,13 @@ sleep 20
 kill_app
 
 status=0
+# CRASH_TRIALS runs only the JS fatal trials, in place of the other parts.
+if [ -n "${CRASH_TRIALS:-}" ]; then
+  start_collector "$OUT/trials"
+  bash "$HERE/crash-trials.sh" "$PLATFORM" "$OUT/trials"
+  stop_collector
+  exit 0
+fi
 if [ "${SKIP_CRASH:-0}" != 1 ]; then
   start_collector "$OUT/crash"
   SCENARIOS=js-fatal LOSE_REFERENCE_CRASH=1 bash "$REPO/scripts/ci/scenarios.sh" "$PLATFORM" "$OUT/crash" || status=1
