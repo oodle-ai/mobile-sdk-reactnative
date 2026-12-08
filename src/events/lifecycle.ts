@@ -2,7 +2,7 @@ import { AppState, Platform, type AppStateStatus, type NativeEventSubscription }
 import { refreshConnectivity, saveLastContext } from '../core/context';
 import { flushSession, isSessionExpired } from '../core/session';
 import { logger } from '../core/logger';
-import { flush, persistOutbox } from '../core/transport';
+import { flush, keepUploadWindow, persistOutbox, releaseUploadWindowWhenSent } from '../core/transport';
 import { canRecord, emit } from './emit';
 import { drainNativeEvents } from './errors';
 import { releaseTap } from './held-tap';
@@ -69,12 +69,15 @@ function toBackground() {
   // now and not answered yet, were then lost. The write is done now, while
   // the JS thread runs; the app draws no frames in the background.
   guard(() => persistOutbox({ sync: true }));
+  // Only iOS has an upload window.
+  if (Platform.OS === 'ios') guard(releaseUploadWindowWhenSent);
 }
 
 /** As toBackground, each step in a guard of its own. */
 function toForeground() {
   if (foreground) return;
   foreground = true;
+  guard(keepUploadWindow);
   const newSession = guard(isSessionExpired, false);
   guard(refreshConnectivity);
   // In a new session the hide belongs to the old one, so there is no

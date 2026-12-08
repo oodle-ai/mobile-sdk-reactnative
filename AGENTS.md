@@ -94,6 +94,12 @@ keeps these rules (`src/core/transport.ts`):
   blocks the JS thread. On iOS only the outbox is written with fsync
   (`durableKeys`); other files use a temporary file and a rename, as on
   Android.
+- iOS keeps the app running in the background for the last uploads (the
+  upload window, at most 30 s). JS ends it when nothing waits to be sent
+  for `RELEASE_QUIET_MS` (`releaseUploadWindowWhenSent`). While the app
+  runs there, the frame-based long task monitor of the reference SDK
+  reports its slow callbacks as long tasks: about 25 for each trip to the
+  background in the comparison runs with the full window.
 - The retry queue is oldest first. While a body waits (a backoff after a
   failure), a new body waits behind it: sent at once, it fails too while
   offline, and replay segments must arrive in order. At the size limits

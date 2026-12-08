@@ -150,6 +150,11 @@ RCT_EXPORT_MODULE()
   return @([OodleRumImpl.shared stopVitals]);
 }
 
+- (NSNumber *)endUploadWindow
+{
+  return @([OodleRumImpl.shared finishUploads]);
+}
+
 - (NSString *)drainNativeEvents
 {
   return [OodleRumImpl.shared drainNativeEvents];

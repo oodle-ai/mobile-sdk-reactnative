@@ -50,6 +50,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** Upper bound for the outbox that survives an app restart. */
 const MAX_OUTBOX_CHARS = 4_000_000;
 const OUTBOX_KEY = 'outbox';
+/**
+ * How long there must be nothing to send before the app gives up its time
+ * in the background (releaseUploadWindowWhenSent). An app request that
+ * ends in this time still has its event sent.
+ */
+export const RELEASE_QUIET_MS = 1000;
 /** The `sdk_name` of the envelope header, so the collector can tell this SDK from the browser SDK. */
 export const SDK_NAME = 'react-native';
 /**
@@ -144,6 +150,9 @@ let sendsHeld = false;
  */
 let restorePending = false;
 const rateLimitedUntil = new Map<string, number>();
+/** True while the app is in the background and still holds its upload window. */
+let releasePending = false;
+let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
 function xhrPost(
   url: string,
@@ -548,7 +557,55 @@ async function sendBody(item: RetryItem): Promise<void> {
     addRetry(item, 'unreachable');
   } finally {
     if (gen === generation) drainRetries();
+    scheduleRelease();
   }
+}
+
+/**
+ * On the way to the background (iOS). Native code keeps the app running so
+ * that the last uploads get their answers. That time is given up as soon as
+ * nothing waits to be sent. While the app runs in the background, a
+ * frame-based long task monitor of another SDK reports each slow frame
+ * callback there as a long task.
+ *
+ * A body that waits to be sent again keeps the window, to its full length.
+ */
+export function releaseUploadWindowWhenSent() {
+  releasePending = true;
+  scheduleRelease();
+}
+
+/** The app is back. The next trip to the background has a window of its own. */
+export function keepUploadWindow() {
+  releasePending = false;
+  if (releaseTimer) clearTimeout(releaseTimer);
+  releaseTimer = null;
+}
+
+function waitsForSend(): boolean {
+  return inFlight.size > 0 || retryQueue.length > 0;
+}
+
+function scheduleRelease() {
+  if (releaseTimer) clearTimeout(releaseTimer);
+  releaseTimer = null;
+  if (!releasePending || waitsForSend()) return;
+  releaseTimer = safeTimeout(releaseUploadWindow, RELEASE_QUIET_MS);
+}
+
+function releaseUploadWindow() {
+  releaseTimer = null;
+  if (!releasePending || waitsForSend()) return;
+  if (hasQueuedItems() && getConfig() && canSend() && !sendsHeld) {
+    // Events from after the last flush. Their answer comes back here.
+    flush();
+    return;
+  }
+  releasePending = false;
+  // The app can stop as soon as the window ends. This removes the outbox,
+  // or writes the events that cannot be sent yet.
+  persistOutbox({ sync: true });
+  native.endUploadWindow();
 }
 
 /**
@@ -893,6 +950,7 @@ export function resume() {
 
 /** Test hook. */
 export function resetTransport() {
+  keepUploadWindow();
   for (const t of [retryTimer, flushTimer, persistTimer, queuePersistTimer]) if (t) clearTimeout(t);
   retryTimer = flushTimer = persistTimer = queuePersistTimer = null;
   queues.clear();
