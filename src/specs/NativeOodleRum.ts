@@ -60,6 +60,12 @@ export interface Spec extends TurboModule {
    * compresses there already (see transport.ts).
    */
   postGzip(url: string, headersJson: string, body: string): Promise<string>;
+
+  /**
+   * iOS: ends the background time that lets the last uploads finish, when
+   * nothing waits to be sent. Android has no such time.
+   */
+  endUploadWindow(): boolean;
 }
 
 export default TurboModuleRegistry.get<Spec>('OodleRum');

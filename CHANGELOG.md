@@ -5,6 +5,11 @@
 - Long task detection uses one repeating timer, not a new timer each
   50 ms. What it reports does not change. The saving in JS thread time
   is too small to measure in a whole launch.
+- iOS: after a move to the background, the app runs only until the SDK
+  has nothing left to send, not for 30 s each time. With the reference
+  SDK in the same app, its long task monitor reported slow frames in
+  that time as long tasks. A request of the app that ends more than
+  about 1 s after the move is recorded only if the app runs again.
 
 ## 0.1.7
 

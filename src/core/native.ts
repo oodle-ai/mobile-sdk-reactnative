@@ -229,6 +229,8 @@ export const native = {
       return Promise.reject(e);
     }
   },
+  // Native code older than this JS (an OTA update) ends the window by its timer.
+  endUploadWindow: () => call((m) => (typeof m.endUploadWindow === 'function' ? m.endUploadWindow() : false), false),
   enableCrashReporting: () => call((m) => m.enableCrashReporting(), false),
   consumePendingCrash: (): NativeCrash | null => {
     const c = parseObject(call((m) => m.consumePendingCrash(), null));

@@ -47,8 +47,8 @@ public final class OodleRumImpl: NSObject {
   /// The background task that lets the last uploads finish. Main thread only.
   private var uploadTask: UIBackgroundTaskIdentifier = .invalid
 
-  /// How long the app keeps running after it leaves the screen, so the
-  /// requests that JS sends as it goes get their answers. It is the
+  /// The longest time that the app keeps running after it leaves the screen,
+  /// so the requests that JS sends as it goes get their answers. It is the
   /// request timeout of the transport (REQUEST_TIMEOUT_MS): a shorter window
   /// left a slow request unanswered. iOS may end the task sooner, and its
   /// expiration handler ends it then; the batch id lets the collector drop
@@ -108,7 +108,7 @@ public final class OodleRumImpl: NSObject {
   /// answer arrives. An answer that arrived after the suspension was never
   /// read, so the next start sent the request again and the collector
   /// stored its events twice. A background task keeps the app running for
-  /// `uploadWindow`, which these requests need.
+  /// at most `uploadWindow`; JS ends it sooner when nothing waits to be sent.
   private func beginUploadWindow() {
     endUploadWindow()
     let task = UIApplication.shared.beginBackgroundTask(withName: "ai.oodle.rum.upload") { [weak self] in
@@ -119,6 +119,15 @@ public final class OodleRumImpl: NSObject {
       guard let self = self, self.uploadTask == task else { return }
       self.endUploadWindow()
     }
+  }
+
+  /// JS has nothing left to send.
+  @objc public func finishUploads() -> Bool {
+    DispatchQueue.main.async {
+      // The app can be back on screen by now, with no window to end.
+      self.endUploadWindow()
+    }
+    return true
   }
 
   private func endUploadWindow() {

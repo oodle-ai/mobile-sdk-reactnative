@@ -79,6 +79,9 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
 
   override fun stopVitals(): Boolean = safe(false) { Vitals.stop() }
 
+  // Android has no upload window.
+  override fun endUploadWindow(): Boolean = false
+
   override fun collectVitals(): String = safe("{}") { Vitals.collect() }
 
   override fun getConnectivity(): String = safe("unknown") { Connectivity.current(reactApplicationContext) }

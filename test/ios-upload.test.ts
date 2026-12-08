@@ -1,12 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // iOS with native code that compresses and posts uploads.
 const posts: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
 let answer: () => Promise<string> = async () => JSON.stringify({ status: 202, date: 'Thu, 01 Jan 2026 00:00:00 GMT' });
+const endUploadWindow = vi.fn(() => true);
+const disk = new Map<string, string>();
 (globalThis as unknown as { __oodleNative: unknown }).__oodleNative = {
-  storageGet: () => null,
-  storageSet: () => true,
-  storageRemove: () => true,
+  endUploadWindow,
+  storageGet: (key: string) => disk.get(key) ?? null,
+  storageSet: (key: string, value: string) => !!disk.set(key, value),
+  storageSetAsync: async (key: string, value: string) => !!disk.set(key, value),
+  storageRemove: (key: string) => disk.delete(key) || true,
   postGzip: vi.fn((url: string, headersJson: string, body: string) => {
     posts.push({ url, headers: JSON.parse(headersJson), body });
     return answer();
@@ -73,5 +77,114 @@ describe('uploads on iOS', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(posts).toHaveLength(1);
     expect(transport.pendingCounts().retries).toBe(1);
+  });
+});
+
+describe('the upload window on iOS', () => {
+  const ok = async () => JSON.stringify({ status: 202 });
+
+  beforeEach(() => {
+    transport.resetTransport();
+    endUploadWindow.mockClear();
+    posts.length = 0;
+    disk.clear();
+    answer = ok;
+  });
+
+  const outbox = () => disk.get('outbox') ?? '';
+
+  function send(event_type: string) {
+    transport.enqueue('events', { session_id: 's1', event_type });
+    transport.flush();
+  }
+
+  it('ends it soon after the last upload has its answer', async () => {
+    let arrive = () => {};
+    answer = () => new Promise((resolve) => (arrive = () => resolve(JSON.stringify({ status: 202 }))));
+    send('view');
+    transport.releaseUploadWindowWhenSent();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+    arrive();
+    await vi.advanceTimersByTimeAsync(transport.RELEASE_QUIET_MS);
+    expect(endUploadWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an event queued after the last flush first', async () => {
+    transport.releaseUploadWindowWhenSent();
+    transport.enqueue('events', { session_id: 's1', event_type: 'resource' });
+    await vi.advanceTimersByTimeAsync(transport.RELEASE_QUIET_MS);
+    expect(posts).toHaveLength(1);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(transport.RELEASE_QUIET_MS);
+    expect(endUploadWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('has a late event on disk while its upload has no answer', async () => {
+    answer = () => new Promise(() => {});
+    transport.releaseUploadWindowWhenSent();
+    transport.enqueue('events', { session_id: 's1', event_type: 'late' });
+    await vi.advanceTimersByTimeAsync(transport.RELEASE_QUIET_MS);
+    expect(posts).toHaveLength(1);
+    expect(outbox()).toContain(posts[0].headers[transport.BATCH_ID_HEADER]);
+    expect(outbox()).toContain('late');
+  });
+
+  it('sends late events once, then ends it while more events come', async () => {
+    transport.releaseUploadWindowWhenSent();
+    let onDisk = '';
+    endUploadWindow.mockImplementationOnce(() => {
+      onDisk = outbox();
+      return true;
+    });
+    for (let i = 0; i < 10; i++) {
+      transport.enqueue('events', { session_id: 's1', event_type: `late-${i}` });
+      await vi.advanceTimersByTimeAsync(900);
+    }
+    expect(posts).toHaveLength(1);
+    expect(endUploadWindow).toHaveBeenCalledTimes(1);
+    // An event that was not sent is on disk when the window ends.
+    expect(onDisk).toContain('late-2');
+  });
+
+  it('keeps it during the handoff of a fatal error', async () => {
+    transport.releaseUploadWindowWhenSent();
+    transport.holdSends(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+  });
+
+  it('keeps it while a body waits to be sent again', async () => {
+    answer = async () => JSON.stringify({ status: 503 });
+    send('error');
+    transport.releaseUploadWindowWhenSent();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+    answer = ok;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(endUploadWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not end it after the app is back', async () => {
+    send('view');
+    transport.releaseUploadWindowWhenSent();
+    transport.keepUploadWindow();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+  });
+
+  it('is released when the app goes to the background, and kept on return', async () => {
+    const lifecycle = await import('../src/events/lifecycle');
+    lifecycle.installLifecycle({});
+    rn.emitAppState('background');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(endUploadWindow).toHaveBeenCalledTimes(1);
+    rn.emitAppState('active');
+    endUploadWindow.mockClear();
+    rn.emitAppState('background');
+    rn.emitAppState('active');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(endUploadWindow).not.toHaveBeenCalled();
+    lifecycle.uninstallLifecycle();
   });
 });
