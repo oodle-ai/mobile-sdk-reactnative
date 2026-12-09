@@ -155,10 +155,18 @@ else
   # tap_label <label>: a real tap on the element with this accessibility
   # label, through the simulator's touch input (AXe), so it goes through
   # the app's touch handling as a finger does. simctl has no tap. Fails
-  # when AXe is not installed or no element has the label.
+  # when AXe is not installed or no element has the label. AXe reads the
+  # accessibility tree, which can lack the element for a moment while the
+  # app draws. One failed read must not fail the run, so the tap is tried
+  # three times, 2 s apart.
   tap_label() {
     command -v axe > /dev/null || return 1
     [ -n "${SIM_UDID:-}" ] || SIM_UDID=$(sim_udid)
-    axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1
+    local attempt
+    for attempt in 1 2 3; do
+      axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1 && return 0
+      [ "$attempt" -lt 3 ] && sleep 2
+    done
+    return 1
   }
 fi
