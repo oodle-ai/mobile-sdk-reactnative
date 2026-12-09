@@ -133,11 +133,20 @@ sleep_until() {
 
 # One reading of the running app, <t> seconds after its start. The counters
 # are totals since the process started: series.mjs takes the differences.
+#
+# A read of a process that has ended fails, and with `set -e` and pipefail
+# that would stop the run with no message. Each read falls back to empty
+# (null in the file). The first sample with no CPU reading is
+# named, so a process that ended in the middle of a long run is in the log.
 series_sample() {
   local cpu threads mem
-  cpu=$(cpu_ms "$pid")
-  threads=$(thread_cpu_json "$pid")
-  mem=$(mem_kb "$pid")
+  cpu=$(cpu_ms "$pid") || cpu=
+  threads=$(thread_cpu_json "$pid") || threads=
+  mem=$(mem_kb "$pid") || mem=
+  if [ -z "$cpu" ] && [ -z "${series_gone:-}" ]; then
+    series_gone=1
+    echo "$name: no reading of the app (pid ${pid:-none}) at $1 s: its process ended or is not found"
+  fi
   printf '{"platform":"%s","provider":"%s","replay":"%s","name":"%s","t_s":%d,"cpu_ms":%s,"threads":%s,"mem_kb":%s}\n' \
     "$PLATFORM" "$PROVIDER" "$REPLAY" "$name" "$1" "${cpu:-null}" "${threads:-null}" "${mem:-null}" >> "$OUT/series.ndjson"
 }
@@ -202,6 +211,7 @@ for i in $(seq 1 "$LAUNCHES"); do
       offset=$((offset + 4))
     done
   fi
+  series_gone=
   if [ -n "$SERIES_S" ]; then
     at=$((SECONDS - started + SERIES_S))
     while [ "$at" -le "$LAUNCH_SECONDS" ]; do
@@ -217,9 +227,9 @@ for i in $(seq 1 "$LAUNCHES"); do
   # background counts.
   case "$end" in
     kill)
-      cpu=$(cpu_ms "$pid")
-      threads=$(thread_cpu_json "$pid")
-      mem=$(mem_kb "$pid")
+      cpu=$(cpu_ms "$pid") || cpu=
+      threads=$(thread_cpu_json "$pid") || threads=
+      mem=$(mem_kb "$pid") || mem=
       frames=$(frames_json)
       kill_app
       ;;
@@ -230,9 +240,9 @@ for i in $(seq 1 "$LAUNCHES"); do
         foreground_app
         sleep 5
       fi
-      cpu=$(cpu_ms "$pid")
-      threads=$(thread_cpu_json "$pid")
-      mem=$(mem_kb "$pid")
+      cpu=$(cpu_ms "$pid") || cpu=
+      threads=$(thread_cpu_json "$pid") || threads=
+      mem=$(mem_kb "$pid") || mem=
       frames=$(frames_json)
       ;;
   esac
