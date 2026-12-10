@@ -374,6 +374,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      # The fixture needs Swift 6.2. The default Xcode of this image is older.
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
       - name: Install pods
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
