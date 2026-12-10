@@ -16,7 +16,7 @@ TARBALL="$(cd "$(dirname "${1:?SDK tarball}")" && pwd)/$(basename "$1")"
 PROVIDER="${2:-both}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/oodle-fixture"
-REACT_NATIVE="${FIXTURE_REACT_NATIVE:-pinned}"
+REACT_NATIVE="${FIXTURE_REACT_NATIVE:-0.86.3}"
 REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.11.0}"
 TEMPLATE=blank-typescript@sdk-57
 if [ "$REACT_NATIVE" = latest ]; then TEMPLATE=blank-typescript@latest; fi
