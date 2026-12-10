@@ -57,8 +57,8 @@ on:
         description: Minutes of one long walk for each SDK, charted over time, in place of the cost rounds (empty for none)
         default: ''
       vitals:
-        description: Measure the app's responsiveness (on or off)
-        default: 'off'
+        description: Measure the app's responsiveness in the cost runs (on or off). The measure adds CPU time of its own to each setup
+        default: 'on'
       fixture:
         description: The app that runs. The daily run uses fieldwork-expo.
         type: choice
@@ -125,7 +125,7 @@ env:
   COST_STEPS: ${{ inputs.steps || '12' }}
   COST_STEP_MS: ${{ inputs.step_ms || '800' }}
   COST_ROWS: ${{ inputs.rows || '0' }}
-  COST_VITALS: ${{ inputs.vitals || 'off' }}
+  COST_VITALS: ${{ inputs.vitals || 'on' }}
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
   # A scheduled run has no inputs, so the default is here too.
   FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
