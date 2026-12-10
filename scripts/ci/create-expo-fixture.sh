@@ -48,7 +48,10 @@ retry npm install --no-audit --no-fund
 # Its Android files go in after prebuild, which creates the folder.
 cp -R "$REPO/fixtures/fieldwork/App.tsx" "$REPO/fixtures/fieldwork/src" .
 cp -R "$REPO/fixtures/fieldwork-expo/." .
+# The native module that makes the faults of the crash cases.
+cp -R "$REPO/fixtures/crash-reporters/modules" .
 node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
+node "$REPO/scripts/ci/generate-fixture-modules.mjs" src
 npx tsc --noEmit
 SENTRY_DISABLE_AUTO_UPLOAD=true CI=1 npx expo prebuild --no-install
 cp -R "$REPO/fixtures/fieldwork/android/." android/

@@ -8,8 +8,8 @@ let started = false;
  * It starts with the reference SDK, in the launches with and without
  * Oodle, as an app that has both and then adds Oodle.
  */
-export function startSecondReporter() {
+export function startSecondReporter({ debug = false } = {}) {
   if (started) return;
   started = true;
-  SecondReporter.init({ dsn: secondReporterDsn, environment: 'perf' });
+  SecondReporter.init({ dsn: secondReporterDsn, environment: 'perf', debug });
 }

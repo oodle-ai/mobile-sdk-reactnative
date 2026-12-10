@@ -398,9 +398,19 @@ crash reporter. The second reporter starts in the launches of the
 reference SDK, after the others, so `reference` is the app as it is and
 `both` is the app with Oodle added. It sends to its own servers in a live
 run with the `SECOND_REPORTER_DSN` secret, otherwise to the mock
-collector. `crash_trials` repeats the JavaScript fatal crash of the
-crash reporter app on iOS (`scripts/compare/js-fatal-trials.sh`), to
-count how often a report is lost.
+collector. With `app: expo-crash`, the crash cases of the
+`crash-reporters` jobs run on this app in place of the crash reporter app:
+it has the same native module for the faults
+(`fixtures/crash-reporters/modules`), and the crash comes while its screen
+runs, with session replay on. `crash_trials` repeats the JavaScript fatal
+crash on iOS (`scripts/compare/js-fatal-trials.sh`), to count how often a
+report is lost.
+
+Both Fieldwork apps are large, as a real app is: each screen has
+a store of thousands of records that changes each second, animations,
+pictures and deep trees (`src/screens/Board.tsx`), and the bundle has
+some hundreds of generated modules
+(`scripts/ci/generate-fixture-modules.mjs`).
 
 The `crash-reporters` jobs of the same workflow
 (`scripts/compare/crash-reporters.sh`) run an Expo app

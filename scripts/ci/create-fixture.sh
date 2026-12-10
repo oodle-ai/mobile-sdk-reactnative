@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates a new React Native app next to the repo and turns it into the
-# Fieldwork fixture (fixtures/fieldwork): a small copy of the Fieldwork
+# Fieldwork fixture (fixtures/fieldwork): a large copy of the Fieldwork
 # One demo that uses this SDK and the reference React Native SDK side by
 # side. CI builds and runs it to check that both SDKs compile and load
 # in one app, on each platform and React Native version.
@@ -54,6 +54,7 @@ node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
 sed -i.bak 's/enableProguardInReleaseBuilds = false/enableProguardInReleaseBuilds = true/' android/app/build.gradle
 grep -q 'enableProguardInReleaseBuilds = true' android/app/build.gradle
 
+node "$REPO/scripts/ci/generate-fixture-modules.mjs" src
 npx tsc --noEmit
 
 echo "FIXTURE_DIR=$WORK/OodleExample" >> "${GITHUB_ENV:-/dev/null}"

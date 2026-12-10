@@ -1,5 +1,6 @@
 import { type Tab, wait } from './autopilot';
 import { collectorUrl, type SdkSettings, type TelemetryProvider } from './config';
+import type { CrashCase } from './crash-case';
 import { runSoak } from './soak';
 import { telemetry } from './telemetry';
 
@@ -28,7 +29,20 @@ export type Scenario = {
    * one that does not run on XHR, as Expo's (`native`, src/native-fetch.ts).
    */
   fetch: 'xhr' | 'native';
+  /** Set for a case of scripts/compare/crash-reporters.sh, whose order is a list. */
+  crash?: CrashCase;
 };
+
+/** The crash case of a scenario of crash-reporters.sh, or undefined. */
+function crashCase(body: { order?: unknown; kind?: unknown; ms?: unknown; gap?: unknown }): CrashCase | undefined {
+  if (!Array.isArray(body.order) || typeof body.kind !== 'string') return undefined;
+  return {
+    order: body.order.filter((s) => s === 'second' || s === 'reference' || s === 'oodle'),
+    kind: body.kind,
+    ms: int(body.ms, 0),
+    gap: body.gap === 0 ? 0 : 1500,
+  };
+}
 
 export const NO_SCENARIO: Scenario = { name: 'none', order: 'oodle-first', replay: true, seed: 1, steps: 12, stepMs: 800, settings: 'ci', fetch: 'xhr' };
 
@@ -79,6 +93,7 @@ export async function fetchScenario(): Promise<Scenario> {
       debug: body.debug === true,
       settings: body.settings === 'shipped' ? 'shipped' : 'ci',
       fetch: body.fetch === 'native' ? 'native' : 'xhr',
+      crash: crashCase(body),
     };
   } catch {
     return NO_SCENARIO;

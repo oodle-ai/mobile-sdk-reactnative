@@ -50,6 +50,17 @@ let verbosity = SdkVerbosity.WARN;
 export function setReferenceDebug(on: boolean) {
   verbosity = on ? SdkVerbosity.DEBUG : SdkVerbosity.WARN;
 }
+let crashCase = false;
+
+/**
+ * Starts the reference SDK on the next initialize() as a crash case needs
+ * it: with its debug log, and without the report of a block that ends as
+ * an ANR, which apps do not turn on.
+ */
+export function setReferenceCrashCase() {
+  crashCase = true;
+  verbosity = SdkVerbosity.DEBUG;
+}
 let transitions: Promise<unknown> = Promise.resolve();
 const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
 
@@ -89,7 +100,9 @@ export const reference: Telemetry = {
             { match: apiHost, propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT] },
           ],
           nativeCrashReportEnabled: true,
-          trackNonFatalAnrs: true,
+          // The iOS app hang reports of the apps that this one stands for.
+          appHangThreshold: 2.0,
+          trackNonFatalAnrs: !crashCase,
           trackFrustrations: true,
           longTaskThresholdMs: 200,
         },

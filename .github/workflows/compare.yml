@@ -55,7 +55,7 @@ on:
         description: Measure the app's responsiveness (on or off)
         default: 'off'
       app:
-        description: 'The app of the device jobs: bare (React Native) or expo, which also has the second crash reporter'
+        description: 'The app: bare (React Native), expo (also has the second crash reporter), or expo-crash (only the crash cases, on the expo app)'
         default: bare
       crash_trials:
         description: Repeats of the JavaScript fatal crash on iOS with the three SDKs, in place of all other jobs (empty for none)
@@ -109,7 +109,7 @@ jobs:
 
   android:
     needs: sdk
-    if: ${{ !inputs.crash_trials }}
+    if: ${{ !inputs.crash_trials && inputs.app != 'expo-crash' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
@@ -207,7 +207,7 @@ jobs:
 
   ios:
     needs: sdk
-    if: ${{ !inputs.crash_trials }}
+    if: ${{ !inputs.crash_trials && inputs.app != 'expo-crash' }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
@@ -357,7 +357,18 @@ jobs:
           distribution: zulu
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Create the crash case app
+        run: |
+          if [ "$APP_KIND" = expo-crash ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            {
+              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+              echo "CRASH_APP_ID=com.oodleexample"
+              echo "CRASH_APP_PROCESS=OodleExample"
+            } >> "$GITHUB_ENV"
+          else
+            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+          fi
       - name: Build release APK
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/android
         env:
@@ -410,7 +421,18 @@ jobs:
       # The fixture needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
-      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Create the crash case app
+        run: |
+          if [ "$APP_KIND" = expo-crash ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            {
+              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+              echo "CRASH_APP_ID=org.reactjs.native.example.OodleExample"
+              echo "CRASH_APP_PROCESS=OodleExample"
+            } >> "$GITHUB_ENV"
+          else
+            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+          fi
       - name: Install pods
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
         run: '"$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install'
@@ -419,7 +441,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/crash-reporters"
           LOG="$RUNNER_TEMP/crash-reporters/xcodebuild.log"
-          if ! xcodebuild -workspace Crashers.xcworkspace -scheme Crashers \
+          APP_NAME="${CRASH_APP_PROCESS:-Crashers}"
+          if ! xcodebuild -workspace "$APP_NAME.xcworkspace" -scheme "$APP_NAME" \
             -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
@@ -438,7 +461,7 @@ jobs:
         env:
           CRASH_TRIALS: ${{ inputs.crash_trials }}
         run: |
-          APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/Crashers.app"
+          APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/${CRASH_APP_PROCESS:-Crashers}.app"
           if [ -n "$CRASH_TRIALS" ]; then
             bash scripts/compare/js-fatal-trials.sh ios "$APP" "$RUNNER_TEMP/crash-reporters" "$CRASH_TRIALS"
           else

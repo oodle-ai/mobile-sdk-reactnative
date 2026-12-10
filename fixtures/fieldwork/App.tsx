@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, SafeAreaView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { runAutopilot, type Tab } from './src/autopilot';
+import { runCrashCase } from './src/crash-case';
 import { demoUser } from './src/model';
+import { Board } from './src/screens/Board';
 import { Comms } from './src/screens/Comms';
 import { Home } from './src/screens/Home';
 import { More } from './src/screens/More';
@@ -17,8 +19,10 @@ import { TelemetryProvider } from './src/telemetry/provider';
 
 const TABS: Tab[] = ['Home', 'Orders', 'Comms', 'More'];
 
-// A small copy of the Fieldwork One demo: tabs, one telemetry interface
-// for both SDKs, a profile that starts a new session, and a view per tab.
+// The Fieldwork One demo, made as large as a real app: tabs, one
+// telemetry interface for both SDKs, a profile that starts a new session,
+// a view per tab, and on each screen a board (screens/Board.tsx) with a
+// large store, animations, pictures and deep trees.
 export default function App() {
   const [tab, setTab] = useState<Tab>('Home');
   const [ready, setReady] = useState(false);
@@ -32,8 +36,13 @@ export default function App() {
     // SDKs, their start order and replay, so the scenario is read before
     // the SDKs start.
     fetchScenario()
-      .then((s) => {
+      .then(async (s) => {
         setScenario(s);
+        // A crash case starts the SDKs itself, and runs nothing else.
+        if (s.crash) {
+          await runCrashCase(s.name, s.crash, setStatus);
+          return;
+        }
         setReferenceFirst(s.order === 'reference-first');
         setReferenceDebug(s.debug === true);
         setSdkSettings(s.settings);
@@ -42,14 +51,14 @@ export default function App() {
         if (s.fetch === 'native') installNativeFetch();
         if (s.provider) setProvider(s.provider);
         setProviderState(currentProvider());
-        return telemetry.initialize(true, s.replay);
-      })
-      .then(async (s) => {
-        setStatus(s);
+        setStatus(await telemetry.initialize(true, s.replay));
         await telemetry.user(demoUser);
+        setReady(true);
       })
-      .catch((e) => setStatus(`Telemetry failed: ${String(e)}`))
-      .finally(() => setReady(true));
+      .catch((e) => {
+        setStatus(`Telemetry failed: ${String(e)}`);
+        setReady(true);
+      });
   }, []);
 
   useEffect(() => {
@@ -81,6 +90,8 @@ export default function App() {
           {tab === 'Orders' && <Orders />}
           {tab === 'Comms' && <Comms />}
           {tab === 'More' && <More />}
+          {/* A new board on each tab, so a screen change renders all of it. */}
+          <Board key={tab} />
           {/* A new list on each tab, so a screen change renders all of it. */}
           {scenario.rows ? <Rows key={tab} count={scenario.rows} /> : null}
         </View>
