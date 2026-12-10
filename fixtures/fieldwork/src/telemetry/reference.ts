@@ -55,8 +55,8 @@ let crashCase = false;
 
 /**
  * Starts the reference SDK on the next initialize() as a crash case needs
- * it: with its debug log, and without the report of a block that ends as
- * an ANR, which apps do not turn on.
+ * it: with its debug log, and with its own default for the report of a
+ * block that ends as an ANR.
  */
 export function setReferenceCrashCase() {
   crashCase = true;
@@ -102,7 +102,8 @@ export const reference: Telemetry = {
           ],
           nativeCrashReportEnabled: true,
           ...(referenceAppHangSeconds ? { appHangThreshold: referenceAppHangSeconds } : {}),
-          trackNonFatalAnrs: !crashCase,
+          // A crash case leaves the SDK's own default, as apps do.
+          ...(crashCase ? {} : { trackNonFatalAnrs: true }),
           trackFrustrations: true,
           longTaskThresholdMs: 200,
         },
