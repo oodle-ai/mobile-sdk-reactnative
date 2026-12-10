@@ -402,7 +402,10 @@ from outside does not go the way of a bad memory access on iOS, where a
 Mach exception comes first. The second reporter takes that exception and
 then puts back the signal handlers that it found when it started, so on
 iOS Oodle gets a native crash only when it starts before that reporter.
-`crash-reporters-allowlist.json` lists the known failures.
+`crash-reporters-allowlist.json` lists the known failures. A failed case
+runs again once, and the report names it: a reporter can lose a report by
+chance. A case that failed once needs a look if it comes back. Each case
+keeps the device log of its two launches.
 
 The `Replay probe` workflow (`scripts/ci/reference-replay-probe.sh`, each
 week and on request) checks if the Session Replay of the reference SDK
