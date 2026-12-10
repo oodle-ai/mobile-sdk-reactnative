@@ -80,16 +80,17 @@ on:
           - latest
         default: pinned
       jobs:
-        description: 'all, measure (only cost or endurance, with replay on) or crash (only the crash cases of three SDKs)'
+        description: 'all, measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (the JavaScript fatal case again and again, on iOS)'
         type: choice
         options:
           - all
           - measure
           - crash
+          - crash-trials
         default: all
       crash_trials:
-        description: Repeats of the JavaScript fatal crash on iOS with three SDKs, in place of all other jobs (empty for none)
-        default: ''
+        description: Repeats, for jobs crash-trials only
+        default: '60'
 
 permissions:
   contents: read
@@ -142,7 +143,7 @@ jobs:
 
   android:
     needs: sdk
-    if: ${{ !inputs.crash_trials && inputs.jobs != 'crash' }}
+    if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
@@ -242,7 +243,7 @@ jobs:
 
   ios:
     needs: sdk
-    if: ${{ !inputs.crash_trials && inputs.jobs != 'crash' }}
+    if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
@@ -378,7 +379,7 @@ jobs:
 
   crash-reporters-android:
     needs: sdk
-    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && !inputs.crash_trials }}
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -444,7 +445,7 @@ jobs:
     needs: sdk
     if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' }}
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.crash_trials && 330 || 120 }}
+    timeout-minutes: ${{ inputs.jobs == 'crash-trials' && 330 || 120 }}
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
@@ -496,7 +497,7 @@ jobs:
           echo "SIMULATOR=$DEVICE" >> "$GITHUB_ENV"
       - name: Run the crash cases on the simulator
         env:
-          CRASH_TRIALS: ${{ inputs.crash_trials }}
+          CRASH_TRIALS: ${{ inputs.jobs == 'crash-trials' && (inputs.crash_trials || '60') || '' }}
         run: |
           APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/${CRASH_APP_PROCESS:-Crashers}.app"
           if [ -n "$CRASH_TRIALS" ]; then
