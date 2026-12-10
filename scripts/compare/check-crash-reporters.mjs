@@ -5,11 +5,12 @@
 // A case fails the run when
 //   - Oodle, when it runs, has no report of the crash or block, or
 //   - another SDK has its report in the same start order without Oodle,
-//     and not with it.
+//     and not with it, or has more crash reports with Oodle than without.
 // scripts/compare/crash-reporters-allowlist.json lists the failures that
-// are known, each with its reason. A case that did not do its crash or
-// block (the app did not get its scenario, or a crash did not end it)
-// fails too: its result says nothing.
+// are known, each with its reason. An entry with `after` applies only when
+// that SDK started before the one that failed. A case that did not do its
+// crash or block (the app did not get its scenario, or a crash did not end
+// it) fails too: its result says nothing.
 //
 // Usage: check-crash-reporters.mjs --out <dir of crash-reporters.sh>
 import fs from 'node:fs';
@@ -35,7 +36,8 @@ const reportsOf = {
       .filter((e) => e.type === 'error' && (e.error?.is_crash || /hang|anr|not responding/i.test(`${e.error?.category} ${e.error?.message}`)))
       .map((e) => ({ fatal: !!e.error.is_crash, text: `${e.error.category ?? e.error.source} ${e.error.type ?? ''}`.trim() })),
   second: (dir) =>
-    read(path.join(dir, 'second-events.ndjson'))
+    // An event sent again keeps its event_id, and the server stores it once.
+    [...new Map(read(path.join(dir, 'second-events.ndjson')).map((e) => [e.event_id, e])).values()]
       .flatMap((e) => {
         const value = e.exception?.values?.at(-1);
         if (!value) return [];
@@ -65,7 +67,13 @@ function reported(c, sdk) {
 const failures = [];
 const known = [];
 function fail(c, sdk, why) {
-  const entry = allowlist.find((a) => a.platform === c.platform && a.kind === c.kind && a.sdk === sdk);
+  const entry = allowlist.find(
+    (a) =>
+      a.platform === c.platform &&
+      a.kind === c.kind &&
+      a.sdk === sdk &&
+      (!a.after || (c.sdks.includes(a.after) && c.sdks.indexOf(a.after) < c.sdks.indexOf(sdk))),
+  );
   const line = `${c.kind} [${c.order}]: ${sdk} ${why}`;
   if (entry) known.push(`${line} (known: ${entry.reason})`);
   else failures.push(line);
@@ -84,6 +92,10 @@ for (const c of cases) {
   if (!control) continue;
   for (const sdk of control.sdks) {
     if (reported(control, sdk) && !reported(c, sdk)) fail(c, sdk, 'has its report without Oodle, and not with it');
+    const crashes = (x) => x.reports[sdk].filter((r) => r.fatal).length;
+    if (!isBlock(c.kind) && crashes(c) > crashes(control)) {
+      fail(c, sdk, `has ${crashes(c)} crash reports with Oodle, ${crashes(control)} without`);
+    }
   }
 }
 

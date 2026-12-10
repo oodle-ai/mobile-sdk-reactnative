@@ -13,7 +13,7 @@ const host = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
 const server = `http://${host}:4318`;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-type Scenario = { name: string; order: ('second' | 'reference' | 'oodle')[]; kind: string; ms?: number };
+type Scenario = { name: string; order: ('second' | 'reference' | 'oodle')[]; kind: string; ms?: number; gap?: number };
 
 const init = {
   async second() {
@@ -59,8 +59,9 @@ async function run(say: (s: string) => void) {
   }
   for (const sdk of s.order) {
     await init[sdk]();
-    // Each SDK installs its native handlers before the next one starts.
-    await wait(1500);
+    // By default each SDK installs its native handlers before the next one
+    // starts. With no gap, the SDKs start as in an app's startup code.
+    if (s.gap !== 0) await wait(1500);
   }
   DdRum.startView('home', 'Home');
   OodleRum.startView('home', 'Home');

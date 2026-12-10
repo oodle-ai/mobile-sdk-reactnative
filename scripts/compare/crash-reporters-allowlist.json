@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "platform": "ios",
+    "kind": "segv",
+    "sdk": "oodle",
+    "after": "second",
+    "reason": "The second reporter takes the Mach exception, then puts back the signal handlers that it found at its own start. A handler that Oodle installed later is gone before the signal comes."
+  },
+  {
+    "platform": "ios",
+    "kind": "trap",
+    "sdk": "oodle",
+    "after": "second",
+    "reason": "The second reporter takes the Mach exception, then puts back the signal handlers that it found at its own start. A handler that Oodle installed later is gone before the signal comes."
+  },
+  {
+    "platform": "ios",
+    "kind": "fatal-hang",
+    "sdk": "oodle",
+    "reason": "Oodle reports a hang when the main thread runs again. It has no report of a hang that the app did not come back from."
+  },
+  {
+    "platform": "ios",
+    "kind": "js",
+    "sdk": "reference",
+    "after": "oodle",
+    "reason": "The reference SDK also reports the abort() that ends a JS fatal when a JS error handler of another SDK was there before its own. It does the same after the second reporter, with no Oodle."
+  }
+]

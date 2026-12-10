@@ -14,7 +14,8 @@
 #
 # Usage: crash-reporters.sh android|ios <apk or .app> <output dir>
 # Environment: KINDS and ORDERS (space-separated; an order is SDK names with
-#   commas), SIMULATOR (iOS, default booted).
+#   commas), GAP (ms between SDK starts: 1500 or 0), SIMULATOR (iOS,
+#   default booted).
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -86,7 +87,7 @@ start_collector() {
 set_scenario() {
   local order="\"${2//,/\",\"}\""
   curl -fsS -X POST http://localhost:4318/fixture/scenario \
-    -d "{\"name\":\"$1\",\"order\":[$order],\"kind\":\"$3\",\"ms\":$4}" > /dev/null
+    -d "{\"name\":\"$1\",\"order\":[$order],\"kind\":\"$3\",\"ms\":$4,\"gap\":${GAP:-1500}}" > /dev/null
 }
 
 run_case() {
