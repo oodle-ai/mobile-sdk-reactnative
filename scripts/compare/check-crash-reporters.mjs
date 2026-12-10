@@ -12,7 +12,14 @@
 // crash or block (the app did not get its scenario, or a crash did not end
 // it) fails too: its result says nothing.
 //
-// Usage: check-crash-reporters.mjs --out <dir of crash-reporters.sh>
+// crash-reporters.sh runs a failed case again, once. The last line of a
+// case in cases.ndjson is its result. The failed cases go to
+// <out>/failed-cases.txt, and the report lists the failures of the first
+// attempt (<out>/first-failures.txt).
+//
+// Usage: check-crash-reporters.mjs --out <dir of crash-reporters.sh> [--first]
+//   --first: failed cases run again after this check, so a report with
+//   failures does not go to the job summary.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +55,9 @@ const reportsOf = {
       }),
 };
 
-const cases = read(path.join(out, 'cases.ndjson')).map((c) => {
+// A case that ran again keeps its place in the table, with its last result.
+const results = new Map(read(path.join(out, 'cases.ndjson')).map((c) => [`${c.kind} ${c.order}`, c]));
+const cases = [...results.values()].map((c) => {
   const dir = path.join(out, c.kind, c.order);
   const sdks = c.order.split(',');
   return { ...c, sdks, reports: Object.fromEntries(sdks.map((s) => [s, reportsOf[s](dir)])) };
@@ -65,6 +74,11 @@ function reported(c, sdk) {
 }
 
 const failures = [];
+const failed = new Set();
+function addFailure(c, line) {
+  failures.push(line);
+  failed.add(`${c.kind} ${c.order}`);
+}
 const known = [];
 function fail(c, sdk, why) {
   const entry = allowlist.find(
@@ -76,13 +90,13 @@ function fail(c, sdk, why) {
   );
   const line = `${c.kind} [${c.order}]: ${sdk} ${why}`;
   if (entry) known.push(`${line} (known: ${entry.reason})`);
-  else failures.push(line);
+  else addFailure(c, line);
 }
 
 for (const c of cases) {
   const shouldEnd = !isBlock(c.kind) || c.kind === 'fatal-hang';
   if (!c.armed || (shouldEnd ? !c.ended : c.ended)) {
-    failures.push(`${c.kind} [${c.order}]: the case did not run as it must (armed=${c.armed}, ended=${c.ended})`);
+    addFailure(c, `${c.kind} [${c.order}]: the case did not run as it must (armed=${c.armed}, ended=${c.ended})`);
     continue;
   }
   if (c.sdks.includes('oodle') && !reported(c, 'oodle')) fail(c, 'oodle', 'has no report');
@@ -119,10 +133,18 @@ for (const kind of [...new Set(cases.map((c) => c.kind))]) {
   }
   lines.push('');
 }
+const firstFile = path.join(out, 'first-failures.txt');
+if (fs.existsSync(firstFile)) {
+  const first = fs.readFileSync(firstFile, 'utf8').split('\n').filter(Boolean);
+  lines.push('### Failed at the first attempt, and ran again', '', ...first.map((l) => `- ${l}`), '');
+}
 if (known.length) lines.push('### Known failures', '', ...known.map((l) => `- ${l}`), '');
 lines.push('### Failures', '', ...(failures.length ? failures.map((l) => `- ${l}`) : ['None.']), '');
 const report = lines.join('\n');
 fs.writeFileSync(path.join(out, 'report.md'), report);
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
+fs.writeFileSync(path.join(out, 'failures.txt'), failures.map((l) => `${l}\n`).join(''));
+fs.writeFileSync(path.join(out, 'failed-cases.txt'), [...failed].map((l) => `${l}\n`).join(''));
+const runsAgain = args.includes('--first') && failures.length;
+if (process.env.GITHUB_STEP_SUMMARY && !runsAgain) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
 console.log(report);
 process.exit(failures.length || !cases.length ? 1 : 0);

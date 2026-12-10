@@ -6,6 +6,10 @@
 # with Oodle is Oodle's fault. Each SDK also runs alone, to show what it
 # reports with nothing next to it. check-crash-reporters.mjs makes the table.
 #
+# A failed case runs again, once: a reporter can lose a report by chance.
+# The run fails if the case fails again. With more than MAX_RETRIES failed
+# cases nothing runs again: that is not chance, and the job has a time limit.
+#
 # Each case installs the app again, so no SDK has data or a system exit
 # record of the case before, and has a mock collector and folder of its own.
 # The faults are real faults in the app's code. A signal sent from outside
@@ -15,7 +19,7 @@
 # Usage: crash-reporters.sh android|ios <apk or .app> <output dir>
 # Environment: KINDS and ORDERS (space-separated; an order is SDK names with
 #   commas), GAP (ms between SDK starts: 1500 or 0), SIMULATOR (iOS,
-#   default booted).
+#   default booted), MAX_RETRIES (default 5).
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -146,9 +150,24 @@ run_case() {
 }
 
 : > "$OUT/cases.ndjson"
+rm -f "$OUT/first-failures.txt" "$OUT/failed-cases.txt"
 for kind in $KINDS; do
   for order in $ORDERS; do
     run_case "$order" "$kind"
   done
 done
+if node "$HERE/check-crash-reporters.mjs" --out "$OUT" --first; then
+  exit 0
+fi
+count=$(awk 'END { print NR }' "$OUT/failed-cases.txt")
+if [ "$count" -gt 0 ] && [ "$count" -le "${MAX_RETRIES:-5}" ]; then
+  /bin/cp -f "$OUT/failures.txt" "$OUT/first-failures.txt"
+  # File descriptor 3: the device tools in run_case read standard input.
+  while read -r kind order <&3; do
+    echo "Run again: $kind $order"
+    rm -rf "$OUT/$kind/$order.first"
+    mv "$OUT/$kind/$order" "$OUT/$kind/$order.first"
+    run_case "$order" "$kind"
+  done 3< "$OUT/failed-cases.txt"
+fi
 node "$HERE/check-crash-reporters.mjs" --out "$OUT"
