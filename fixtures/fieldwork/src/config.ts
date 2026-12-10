@@ -20,6 +20,8 @@ const fixtureEnv = values as {
     oodle: { instanceId: string; apiKey: string; endpoint: string };
     reference: ReferenceCredentials;
   } | null;
+  /** The host of the mock collector, for a build for a real device (FIXTURE_HOST). */
+  host?: string;
   /** The DSN of the second crash reporter on its own servers (LIVE=1). */
   secondDsn?: string;
 };
@@ -42,7 +44,7 @@ export const shippedSettings = () => sdkSettings === 'shipped';
 
 // The CI mock collector runs on the host. The Android emulator reaches the
 // host at 10.0.2.2; the iOS simulator shares its network.
-const host = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
+const host = fixtureEnv.host ?? (Platform.OS === 'android' ? '10.0.2.2' : 'localhost');
 export const collectorUrl = `http://${host}:4318`;
 // The stand-in app API of the mock collector (--api-port). Requests to
 // it are app traffic: they get trace headers and become resource events.
