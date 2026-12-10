@@ -391,20 +391,25 @@ some minutes. Run each step that downloads dependencies (npm,
 pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
 not retry a build or a check: its failure is real.
 
-With `app: expo` the device jobs run the same fixture as an Expo app
+The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the
+default of a run on request, is the Fieldwork fixture as an Expo app
 (`scripts/ci/create-expo-fixture.sh`, files in `fixtures/fieldwork-expo`)
 at the pinned versions of an app that has the reference SDK and a second
-crash reporter. The second reporter starts in the launches of the
-reference SDK, after the others, so `reference` is the app as it is and
-`both` is the app with Oodle added. It sends to its own servers in a live
-run with the `SECOND_REPORTER_DSN` secret, otherwise to the mock
-collector. With `app: expo-crash`, the crash cases of the
-`crash-reporters` jobs run on this app in place of the crash reporter app:
-it has the same native module for the faults
+crash reporter. `fieldwork`, which the daily run uses, is a new app on the
+latest React Native. In the Expo app the second reporter starts in the
+launches of the reference SDK, after the others, so `reference` is the app
+as it is and `both` is the app with Oodle added. It sends to its own
+servers in a live run with the `SECOND_REPORTER_DSN` secret, otherwise to
+the mock collector.
+
+The crash cases of the `crash-reporters` jobs run on the Expo app with
+`fieldwork-expo`: it has the same native module for the faults
 (`fixtures/crash-reporters/modules`), and the crash comes while its screen
-runs, with session replay on. `crash_trials` repeats the JavaScript fatal
-crash on iOS (`scripts/compare/js-fatal-trials.sh`), to count how often a
-report is lost.
+runs, with session replay on. With `fieldwork` they run on the crash
+reporter fixture. The `jobs` input leaves parts out (`measure` or `crash`),
+and `crash_trials` repeats the JavaScript fatal crash on iOS
+(`scripts/compare/js-fatal-trials.sh`), to count how often a report is
+lost.
 
 Both Fieldwork apps are large, as a real app is: each screen has
 a store of thousands of records that changes each second, animations,

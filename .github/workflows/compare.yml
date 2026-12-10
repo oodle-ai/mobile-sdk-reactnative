@@ -15,6 +15,10 @@ name: Compare with the reference SDK
 # reference SDK and of a second crash reporter next to Oodle
 # (scripts/compare/crash-reporters.sh): crashes and blocks of the main
 # thread, with the SDKs started in each order.
+# The `fixture` input chooses the app: fieldwork-expo (the Fieldwork
+# fixture as an Expo app with the three SDKs, also for the crash cases) or
+# fieldwork (a new React Native app, with the crash cases on
+# fixtures/crash-reporters). The daily run uses fieldwork.
 # Each job writes its reports to the job summary and keeps the collector
 # data as an artifact. It takes longer than CI, so it runs each day and
 # on request, not on each pull request.
@@ -54,18 +58,30 @@ on:
       vitals:
         description: Measure the app's responsiveness (on or off)
         default: 'off'
-      app:
-        description: 'The app: bare (React Native), expo (also has the second crash reporter), or expo-crash (only the crash cases, on the expo app)'
-        default: bare
+      fixture:
+        description: The app that runs. The daily run uses fieldwork.
+        type: choice
+        options:
+          - fieldwork-expo
+          - fieldwork
+        default: fieldwork-expo
+      jobs:
+        description: 'all, measure (only cost or endurance, with replay on) or crash (only the crash cases of three SDKs)'
+        type: choice
+        options:
+          - all
+          - measure
+          - crash
+        default: all
       crash_trials:
-        description: Repeats of the JavaScript fatal crash on iOS with the three SDKs, in place of all other jobs (empty for none)
+        description: Repeats of the JavaScript fatal crash on iOS with three SDKs, in place of all other jobs (empty for none)
         default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.app }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -78,10 +94,11 @@ env:
   COST_ROWS: ${{ inputs.rows || '0' }}
   COST_VITALS: ${{ inputs.vitals || 'off' }}
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
-  APP_KIND: ${{ inputs.app || 'bare' }}
+  # A scheduled run has no inputs: it runs fieldwork, on the latest React Native.
+  FIXTURE: ${{ inputs.fixture || 'fieldwork' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
   # reference SDK, then Oodle, then the second reporter.
-  COST_ORDER: ${{ inputs.app == 'expo' && 'reference-first' || '' }}
+  COST_ORDER: ${{ inputs.fixture == 'fieldwork-expo' && 'reference-first' || '' }}
   SENTRY_DISABLE_AUTO_UPLOAD: 'true'
 
 jobs:
@@ -109,18 +126,18 @@ jobs:
 
   android:
     needs: sdk
-    if: ${{ !inputs.crash_trials && inputs.app != 'expo-crash' }}
+    if: ${{ !inputs.crash_trials && inputs.jobs != 'crash' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.app == 'expo') && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.app == 'expo') && '1' || '0' }}
-      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.app == 'expo') && '1' || '0' }}
+      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -144,7 +161,7 @@ jobs:
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
           SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
         run: |
-          if [ "$APP_KIND" = expo ]; then
+          if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
           else
             scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
@@ -207,18 +224,18 @@ jobs:
 
   ios:
     needs: sdk
-    if: ${{ !inputs.crash_trials && inputs.app != 'expo-crash' }}
+    if: ${{ !inputs.crash_trials && inputs.jobs != 'crash' }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.app == 'expo') && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.app == 'expo') && '1' || '0' }}
-      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.app == 'expo') && '1' || '0' }}
+      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -237,14 +254,14 @@ jobs:
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
           SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
         run: |
-          if [ "$APP_KIND" = expo ]; then
+          if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
           else
             scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
           fi
       # The Expo app needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26 for the Expo app
-        if: inputs.app == 'expo'
+        if: inputs.fixture == 'fieldwork-expo'
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Install ccache
         env:
@@ -341,7 +358,7 @@ jobs:
 
   crash-reporters-android:
     needs: sdk
-    if: ${{ inputs.live != 'on' && inputs.app != 'expo' && !inputs.crash_trials }}
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && !inputs.crash_trials }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -359,7 +376,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Create the crash case app
         run: |
-          if [ "$APP_KIND" = expo-crash ]; then
+          if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
             {
               echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
@@ -405,7 +422,7 @@ jobs:
 
   crash-reporters-ios:
     needs: sdk
-    if: ${{ inputs.live != 'on' && inputs.app != 'expo' }}
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.crash_trials && 330 || 120 }}
     env:
@@ -423,7 +440,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Create the crash case app
         run: |
-          if [ "$APP_KIND" = expo-crash ]; then
+          if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
             {
               echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
