@@ -18,6 +18,9 @@
 //                    <out>/reference-events.ndjson  one reference SDK RUM event per line
 //   /reference/replay  <out>/reference-replay.ndjson  one Session Replay segment per line
 // It stores a reference SDK upload with the same decoded bytes only once.
+// The crash reporter fixture (fixtures/crash-reporters) also runs a second
+// crash reporter, which posts envelopes to /api/<project>/envelope/:
+//                    <out>/second-events.ndjson     one event per line
 // A scenario with `"reference":"drop"` stands in for a reference SDK that
 // lost its data: the collector answers each reference upload as usual, and
 // writes it to <out>/reference-dropped.ndjson in place of the files above,
@@ -51,7 +54,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describeUnknown, unknownUploadFields } from './collector-fields.mjs';
-import { decompress, parseReferenceReplay, parseReferenceRum, parseEnvelope } from './intake.mjs';
+import { decompress, parseReferenceReplay, parseReferenceRum, parseSecondEnvelope, parseEnvelope } from './intake.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -69,6 +72,7 @@ const referenceEventsFile = path.join(out, 'reference-events.ndjson');
 const referenceReplayFile = path.join(out, 'reference-replay.ndjson');
 const referenceDroppedFile = path.join(out, 'reference-dropped.ndjson');
 const spansFile = path.join(out, 'spans.ndjson');
+const secondEventsFile = path.join(out, 'second-events.ndjson');
 const fixtureFile = path.join(out, 'fixture.ndjson');
 
 const DEFAULT_SCENARIO = { name: 'none', order: 'oodle-first', offline: false, collector: 'ok', reference: 'store' };
@@ -185,6 +189,14 @@ async function handleReference(req, res) {
     );
   }
   res.writeHead(202).end();
+}
+
+async function handleSecond(req, res) {
+  const raw = await readBody(req);
+  const events = parseSecondEnvelope(decompress(raw, req.headers['content-encoding']));
+  appendLines(secondEventsFile, events.map((e) => ({ scenario: scenario.name, ...e })));
+  console.log(`${new Date().toISOString()} second reporter ${events.length} events (${scenario.name})`);
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
 }
 
 async function handleIngest(req, res) {
@@ -338,7 +350,9 @@ const server = http.createServer((req, res) => {
           ? handleTraces
           : req.url.startsWith('/reference/')
           ? handleReference
-          : null;
+          : /^\/api\/\d+\/envelope\//.test(req.url)
+            ? handleSecond
+            : null;
   if (!route) {
     res.writeHead(404).end();
     return;
