@@ -407,7 +407,8 @@ The `react_native`, `reference_sdk` and `second_reporter` inputs are a
 version (React Native 0.86.3, the reference SDK 3.11.0 and the second
 reporter 8.14.3, which the daily run uses) or `latest`. The second
 reporter is in the Expo app only. They do not change the versions of the
-crash reporter fixture.
+crash reporter fixture. `second_native_crashes` turns the native crash
+reporting of the second reporter in the Expo app off (default on).
 
 The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults

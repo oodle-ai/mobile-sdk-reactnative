@@ -1,11 +1,11 @@
 import * as SecondReporter from '@sentry/react-native';
-import { secondReporterDsn } from '../config';
+import { secondReporterDsn, secondReporterNativeCrashes } from '../config';
 
 let started = false;
 
 /**
- * Starts the second crash reporter, with the settings that it ships with
- * and its native crash reporting on.
+ * Starts the second crash reporter, with the settings that it ships with.
+ * Its native crash reporting is on unless the build turns it off.
  * It starts with the reference SDK, in the launches with and without
  * Oodle, as an app that has both and then adds Oodle.
  */
@@ -17,6 +17,6 @@ export function startSecondReporter({ debug = false } = {}) {
     environment: 'perf',
     debug,
     enableNative: true,
-    enableNativeCrashHandling: true,
+    enableNativeCrashHandling: secondReporterNativeCrashes,
   });
 }
