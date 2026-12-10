@@ -1,6 +1,7 @@
 import { telemetryProvider, type TelemetryProvider } from '../config';
 import { reference } from './reference';
 import { oodle } from './oodle';
+import { startSecondReporter } from './second';
 import type { Telemetry } from './types';
 
 let referenceFirst = false;
@@ -102,7 +103,13 @@ const active = () => adapters[provider];
 
 /** Sends each call to the SDKs that setProvider() chose. */
 export const telemetry: Telemetry = {
-  initialize: (consent, replay) => active().initialize(consent, replay),
+  // The second crash reporter goes with the reference SDK and starts last,
+  // so that the others have their crash handlers in place before its own.
+  async initialize(consent, replay) {
+    const status = await active().initialize(consent, replay);
+    if (provider === 'reference' || provider === 'both') startSecondReporter();
+    return status;
+  },
   view: (key, name) => active().view(key, name),
   action: (name, attributes) => active().action(name, attributes),
   error: (error, attributes) => active().error(error, attributes),

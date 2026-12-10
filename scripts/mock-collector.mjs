@@ -195,6 +195,7 @@ async function handleSecond(req, res) {
   const raw = await readBody(req);
   const events = parseSecondEnvelope(decompress(raw, req.headers['content-encoding']));
   appendLines(secondEventsFile, events.map((e) => ({ scenario: scenario.name, ...e })));
+  logRequest({ sdk: 'second', kind: 'rum', raw_bytes: raw.length, events: events.length });
   console.log(`${new Date().toISOString()} second reporter ${events.length} events (${scenario.name})`);
   res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
 }

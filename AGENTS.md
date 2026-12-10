@@ -391,6 +391,17 @@ some minutes. Run each step that downloads dependencies (npm,
 pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
 not retry a build or a check: its failure is real.
 
+With `app: expo` the device jobs run the same fixture as an Expo app
+(`scripts/ci/create-expo-fixture.sh`, files in `fixtures/fieldwork-expo`)
+at the pinned versions of an app that has the reference SDK and a second
+crash reporter. The second reporter starts in the launches of the
+reference SDK, after the others, so `reference` is the app as it is and
+`both` is the app with Oodle added. It sends to its own servers in a live
+run with the `SECOND_REPORTER_DSN` secret, otherwise to the mock
+collector. `crash_trials` repeats the JavaScript fatal crash of the
+crash reporter app on iOS (`scripts/compare/js-fatal-trials.sh`), to
+count how often a report is lost.
+
 The `crash-reporters` jobs of the same workflow
 (`scripts/compare/crash-reporters.sh`) run an Expo app
 (`fixtures/crash-reporters`) with Oodle, the reference SDK and a second

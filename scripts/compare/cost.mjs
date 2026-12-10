@@ -39,6 +39,7 @@ const mean = (values) => {
 /** The upload bytes of one request: { events, replay, spans } on the wire. */
 function wireBytes(r) {
   if (r.kind === 'traces') return { events: 0, replay: 0, spans: r.raw_bytes };
+  if (r.sdk === 'second') return { events: r.raw_bytes, replay: 0, spans: 0 };
   if (r.sdk === 'reference') return r.kind === 'replay' ? { events: 0, replay: r.raw_bytes, spans: 0 } : { events: r.raw_bytes, replay: 0, spans: 0 };
   const s = r.sections ?? {};
   const total = Object.values(s).reduce((a, b) => a + b, 0) || 1;
@@ -90,7 +91,10 @@ function roundsOf(provider, replay, group) {
     // The uploads of this round: during its launches and its last start.
     const prefix = `${provider}-${replay}-r${round}`;
     const mine = requests.filter(
-      (r) => (provider === 'both' || r.sdk === provider) && (r.scenario?.startsWith(`soak-${prefix}-`) || r.scenario === `flush-${prefix}`),
+      // The second crash reporter runs in the launches of the reference SDK.
+      (r) =>
+        (provider === 'both' || r.sdk === provider || (provider === 'reference' && r.sdk === 'second')) &&
+        (r.scenario?.startsWith(`soak-${prefix}-`) || r.scenario === `flush-${prefix}`),
     );
     const n = ls.length;
     const spans = mine.filter((r) => r.kind === 'traces');

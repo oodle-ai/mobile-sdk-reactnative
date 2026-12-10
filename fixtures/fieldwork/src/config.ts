@@ -20,6 +20,8 @@ const fixtureEnv = values as {
     oodle: { instanceId: string; apiKey: string; endpoint: string };
     reference: ReferenceCredentials;
   } | null;
+  /** The DSN of the second crash reporter on its own servers (LIVE=1). */
+  secondDsn?: string;
 };
 
 export const telemetryProvider = fixtureEnv.provider;
@@ -48,6 +50,12 @@ export const collectorUrl = `http://${host}:4318`;
 // `new URL(...).hostname` throws.
 export const apiHost = host;
 export const apiUrl = `http://${host}:4319/api`;
+
+/**
+ * Where the second crash reporter (Expo fixture) sends: its own servers
+ * when the build has a DSN for them, otherwise the mock collector.
+ */
+export const secondReporterDsn = fixtureEnv.secondDsn ?? `http://abc123@${host}:4318/1`;
 
 /** The real servers of both SDKs (LIVE=1 in write-fixture-env.mjs), or null. */
 const live = fixtureEnv.live;

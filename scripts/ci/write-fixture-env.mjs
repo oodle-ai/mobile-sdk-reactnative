@@ -8,7 +8,8 @@
 // reference-replay-probe.sh). With LIVE=1, both SDKs send to their own
 // servers, with no debug log, and Oodle needs OODLE_PERF_INSTANCE_ID,
 // OODLE_PERF_RUM_KEY and OODLE_PERF_ENDPOINT. Otherwise both send to the
-// mock collector.
+// mock collector. With LIVE=1 and SECOND_REPORTER_DSN, the second crash
+// reporter of the Expo fixture also sends to its own servers.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -41,7 +42,8 @@ export function fixtureEnv(provider, env) {
     !live && env.REFERENCE_PROBE_APPLICATION_ID
       ? reference(env.REFERENCE_PROBE_APPLICATION_ID, env.REFERENCE_PROBE_CLIENT_TOKEN ?? '')
       : null;
-  return { provider, referenceProbe, live };
+  const second = live && env.SECOND_REPORTER_DSN ? { secondDsn: env.SECOND_REPORTER_DSN } : {};
+  return { provider, referenceProbe, live, ...second };
 }
 
 // realpath: Node gives import.meta.url with symlinks resolved.
