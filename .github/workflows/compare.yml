@@ -11,6 +11,10 @@ name: Compare with the reference SDK
 #           scripts/compare/parity-allowlist.json explains it.
 #   cost    no SDK, Oodle and the reference SDK in turn on the same walks: CPU,
 #           memory, start time, frames, bytes and requests of each.
+# The crash-reporters jobs run an Expo app with pinned versions of the
+# reference SDK and of a second crash reporter next to Oodle
+# (scripts/compare/crash-reporters.sh): crashes and blocks of the main
+# thread, with the SDKs started in each order.
 # Each job writes its reports to the job summary and keeps the collector
 # data as an artifact. It takes longer than CI, so it runs each day and
 # on request, not on each pull request.
@@ -300,3 +304,103 @@ jobs:
             ${{ runner.temp }}/compare/endurance/series.html
             ${{ runner.temp }}/compare/check
           retention-days: 1
+
+  crash-reporters-android:
+    needs: sdk
+    if: inputs.live != 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk-tarball
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Build release APK
+        working-directory: ${{ env.CRASH_FIXTURE_DIR }}/android
+        env:
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      # As in ci.yml: the build fills most of the disk.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          rm -rf "$CRASH_FIXTURE_DIR/android/app/build/intermediates" "$CRASH_FIXTURE_DIR/android/build" ~/.gradle/caches/build-cache-*
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the crash cases on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 31
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          ram-size: 4096M
+          disk-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/compare/crash-reporters.sh android "${{ env.CRASH_FIXTURE_DIR }}/android/app/build/outputs/apk/release/app-release.apk" "${{ runner.temp }}/crash-reporters"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reporters-android
+          path: ${{ runner.temp }}/crash-reporters
+
+  crash-reporters-ios:
+    needs: sdk
+    if: inputs.live != 'on'
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk-tarball
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Install pods
+        working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
+        run: '"$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install'
+      - name: Build for the simulator
+        working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
+        run: |
+          mkdir -p "$RUNNER_TEMP/crash-reporters"
+          LOG="$RUNNER_TEMP/crash-reporters/xcodebuild.log"
+          if ! xcodebuild -workspace Crashers.xcworkspace -scheme Crashers \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1; then
+            grep -E "error:|The following build commands failed" -A4 "$LOG" | head -150
+            exit 1
+          fi
+      - name: Boot a simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j |
+            python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in d.values() for x in r if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          echo "SIMULATOR=$DEVICE" >> "$GITHUB_ENV"
+      - name: Run the crash cases on the simulator
+        run: bash scripts/compare/crash-reporters.sh ios "$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/Crashers.app" "$RUNNER_TEMP/crash-reporters"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reporters-ios
+          path: ${{ runner.temp }}/crash-reporters
