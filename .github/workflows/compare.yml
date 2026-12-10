@@ -80,7 +80,7 @@ on:
           - latest
         default: pinned
       jobs:
-        description: 'all, measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (the JavaScript fatal case again and again, on iOS)'
+        description: 'all (as the daily run), measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
         type: choice
         options:
           - all
@@ -89,7 +89,7 @@ on:
           - crash-trials
         default: all
       crash_trials:
-        description: Repeats, for jobs crash-trials only
+        description: Repeats of the JavaScript fatal case, for jobs all and crash-trials
         default: '60'
 
 permissions:
@@ -445,7 +445,13 @@ jobs:
     needs: sdk
     if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' }}
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.jobs == 'crash-trials' && 330 || 120 }}
+    # cases: each crash and block in each start order. trials: the
+    # JavaScript fatal case again and again, which takes hours.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.jobs == 'crash-trials' && '["trials"]' || inputs.jobs == 'crash' && '["cases"]' || '["cases","trials"]') }}
+    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 120 }}
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
@@ -497,7 +503,7 @@ jobs:
           echo "SIMULATOR=$DEVICE" >> "$GITHUB_ENV"
       - name: Run the crash cases on the simulator
         env:
-          CRASH_TRIALS: ${{ inputs.jobs == 'crash-trials' && (inputs.crash_trials || '60') || '' }}
+          CRASH_TRIALS: ${{ matrix.part == 'trials' && (inputs.crash_trials || '60') || '' }}
         run: |
           APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/${CRASH_APP_PROCESS:-Crashers}.app"
           if [ -n "$CRASH_TRIALS" ]; then
@@ -508,5 +514,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crash-reporters-ios
+          name: ${{ matrix.part == 'trials' && 'crash-trials-ios' || 'crash-reporters-ios' }}
           path: ${{ runner.temp }}/crash-reporters

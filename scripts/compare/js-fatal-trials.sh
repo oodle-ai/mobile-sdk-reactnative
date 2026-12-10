@@ -25,4 +25,9 @@ for i in $(seq 1 "$TRIALS"); do
   echo "$(date -u +%T) trial $i of $TRIALS done"
 done
 cat "$OUT/trials.md"
+# A lost report does not fail the run, but trials that did not run do.
+if ! grep -q '^| reference' "$OUT/trials.md"; then
+  echo "No trial ran its crash. See the trial logs."
+  exit 1
+fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$OUT/trials.md" >> "$GITHUB_STEP_SUMMARY"; fi

@@ -411,10 +411,11 @@ The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults
 (`fixtures/crash-reporters/modules`), and the crash comes while its screen
 runs, with session replay on. With `fieldwork` they run on the crash
-reporter fixture. The `jobs` input leaves parts out (`measure` or
-`crash`). `crash-trials` repeats the JavaScript fatal crash on iOS
-(`scripts/compare/js-fatal-trials.sh`) `crash_trials` times, to count how
-often a report is lost.
+reporter fixture. `all`, as the daily run, also repeats the JavaScript
+fatal crash on iOS (`scripts/compare/js-fatal-trials.sh`) `crash_trials`
+times (60), to count how often a report is lost; a lost report there does
+not fail the run. The `jobs` input can leave parts out: `measure`,
+`crash` (the cases without the repeats) or `crash-trials` (only them).
 
 Both Fieldwork apps are large, as a real app is: each screen has
 a store of thousands of records that changes each second, animations,
