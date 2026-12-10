@@ -177,6 +177,16 @@ gives the API and the wrappers seeded random values (hostile ones too);
   collector answers each upload with garbage, and the app must finish its
   walk and still run.
 
+## A hang that ends the app is a crash
+
+iOS gives no record of why it ended an app, so the hang watchdog writes
+`crash-hang.json` once the main thread is blocked past the threshold, and
+the block that it sent to the main thread removes it when it runs. A file
+that is still there at the next start is a fatal hang. There is none in
+the background or under a debugger. A crash file of the same run wins
+over it (`consumeWithDirectory`), as does a JS fatal that came during the
+hang (`isNativeCopyOfJsFatal`).
+
 ## Only user activity starts a session
 
 A session ends after 15 minutes without user activity (`SESSION_TIMEOUT_MS`).

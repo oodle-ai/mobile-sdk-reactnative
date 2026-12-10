@@ -1269,6 +1269,11 @@ describe('OodleRum end to end', () => {
     expect(errors.isNativeCopyOfJsFatal(crash('SIGSEGV', 5), 0)).toBe(false);
     // An exception of the app is not a copy, also in the window.
     expect(errors.isNativeCopyOfJsFatal(crash('NSInvalidArgumentException', 5), at)).toBe(false);
+    // A hang that was open at a JS fatal did not end the app; one that began later did.
+    const hang = (timestamp: number) => ({ ...crash('AppHang', 0), timestamp, source: 'app_hang' as const });
+    expect(errors.isNativeCopyOfJsFatal(hang(at - 60_000), at)).toBe(true);
+    expect(errors.isNativeCopyOfJsFatal(hang(at + 1), at)).toBe(false);
+    expect(errors.isNativeCopyOfJsFatal(hang(at), 0)).toBe(false);
   });
 });
 
