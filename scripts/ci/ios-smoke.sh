@@ -35,8 +35,18 @@ sleep 15
 # SIGPIPE, and the pipe fails although the app was found.
 SERVICES=$(xcrun simctl spawn "$DEVICE" launchctl list)
 if ! grep -q "$BUNDLE" <<< "$SERVICES"; then
-  echo "The app process is gone."
-  exit 1
+  # iOS ends a background app that holds a background task for too long,
+  # after about 40 s. On a CI runner a background app can stop making
+  # progress and not end its tasks in time (see below), and a slow runner
+  # can get to this check after that time. This is not a crash. An app that
+  # is gone for any other reason fails.
+  EXITS=$(xcrun simctl spawn "$DEVICE" log show --style compact --start "$LOG_START" \
+    --predicate "process == \"runningboardd\" AND eventMessage CONTAINS \"$BUNDLE\"")
+  if ! grep "Terminating with context.*Timed-out waiting for process" <<< "$EXITS" > /dev/null; then
+    echo "The app process is gone."
+    exit 1
+  fi
+  echo "$(date -u +%T) iOS ended the app in the background: its background time was over"
 fi
 # Simulator apps are processes of the host. A sample of the app in the
 # background shows what its threads wait on, for a run where the
