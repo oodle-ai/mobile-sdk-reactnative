@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.9
 
 - iOS: a hang that the app does not come back from is reported as a crash
   (`error_source` `app_hang`, `exception_type` `AppHang`) at the next
