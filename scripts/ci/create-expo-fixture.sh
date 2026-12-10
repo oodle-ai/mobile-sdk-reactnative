@@ -7,9 +7,10 @@
 #
 # Usage: create-expo-fixture.sh <sdk tarball> [none|oodle|reference|both]
 # Environment: FIXTURE_REACT_NATIVE=latest takes the latest Expo SDK, with
-# its React Native, and the latest second reporter. REFERENCE_SDK_VERSION
-# sets the reference SDK (default 3.11.0, or `latest`). The environment can
-# also send the SDKs to their real servers: see write-fixture-env.mjs.
+# its React Native. REFERENCE_SDK_VERSION sets the reference SDK (default
+# 3.11.0) and SECOND_REPORTER_VERSION the second reporter (default 8.14.3);
+# each can be `latest`. The environment can also send the SDKs to their real
+# servers: see write-fixture-env.mjs.
 set -euo pipefail
 
 TARBALL="$(cd "$(dirname "${1:?SDK tarball}")" && pwd)/$(basename "$1")"
@@ -18,6 +19,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/oodle-fixture"
 REACT_NATIVE="${FIXTURE_REACT_NATIVE:-0.86.3}"
 REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.11.0}"
+SECOND_REPORTER_VERSION="${SECOND_REPORTER_VERSION:-8.14.3}"
 TEMPLATE=blank-typescript@sdk-57
 if [ "$REACT_NATIVE" = latest ]; then TEMPLATE=blank-typescript@latest; fi
 # shellcheck source=retry.sh
@@ -36,7 +38,7 @@ cd OodleExample
 # Expo and React Native come from the template.
 node -e '
   const fs = require("fs");
-  const [tarball, reactNative, reference] = process.argv.slice(1);
+  const [tarball, reactNative, reference, second] = process.argv.slice(1);
   const pinned = reactNative !== "latest";
   const p = JSON.parse(fs.readFileSync("package.json"));
   Object.assign(p.dependencies, {
@@ -46,12 +48,12 @@ node -e '
     "@datadog/mobile-react-native": reference,
     "@datadog/mobile-react-native-session-replay": reference,
     "@datadog/mobile-react-native-babel-plugin": reference,
-    "@sentry/react-native": pinned ? "8.14.3" : "latest",
+    "@sentry/react-native": second,
     "@oodle-ai/mobile-sdk-reactnative": "file:" + tarball,
   });
   Object.assign((p.devDependencies ??= {}), { "babel-preset-expo": pinned ? "~57.0.0" : "latest" });
   fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
-' "$TARBALL" "$REACT_NATIVE" "$REFERENCE_SDK_VERSION"
+' "$TARBALL" "$REACT_NATIVE" "$REFERENCE_SDK_VERSION" "$SECOND_REPORTER_VERSION"
 retry npm install --no-audit --no-fund
 
 # The app of the bare fixture, then the files that the Expo app changes.

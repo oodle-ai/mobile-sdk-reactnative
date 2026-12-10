@@ -403,9 +403,11 @@ as it is and `both` is the app with Oodle added. It sends to its own
 servers in a live run with the `SECOND_REPORTER_DSN` secret, otherwise to
 the mock collector.
 
-The `react_native` and `reference_sdk` inputs are a version (React Native
-0.86.3 and the reference SDK 3.11.0, which the daily run uses) or
-`latest`. They do not change the versions of the crash reporter fixture.
+The `react_native`, `reference_sdk` and `second_reporter` inputs are a
+version (React Native 0.86.3, the reference SDK 3.11.0 and the second
+reporter 8.14.3, which the daily run uses) or `latest`. The second
+reporter is in the Expo app only. They do not change the versions of the
+crash reporter fixture.
 
 The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults

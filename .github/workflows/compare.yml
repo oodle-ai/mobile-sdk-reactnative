@@ -79,6 +79,13 @@ on:
           - '3.11.0'
           - latest
         default: '3.11.0'
+      second_reporter:
+        description: Second crash reporter version, with native crash reporting on (fieldwork-expo only)
+        type: choice
+        options:
+          - '8.14.3'
+          - latest
+        default: '8.14.3'
       jobs:
         description: 'all (as the daily run), measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
         type: choice
@@ -96,7 +103,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.second_reporter }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -113,6 +120,7 @@ env:
   FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
   FIXTURE_REACT_NATIVE: ${{ inputs.react_native || '0.86.3' }}
   REFERENCE_SDK_VERSION: ${{ inputs.reference_sdk || '3.11.0' }}
+  SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
   # reference SDK, then Oodle, then the second reporter.
   COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
