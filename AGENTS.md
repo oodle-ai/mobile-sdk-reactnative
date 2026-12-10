@@ -410,7 +410,7 @@ reporter is in the Expo app only. They do not change the versions of the
 crash reporter fixture. `second_native_crashes` turns the native crash
 reporting of the second reporter in the Expo app off (default on), and
 `reference_app_hang` is the time in seconds of the iOS app hang reporting
-of the reference SDK in the Fieldwork apps (default 2; blank for off).
+of the reference SDK in the Fieldwork apps (default 2; 0 for off).
 
 The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults

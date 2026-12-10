@@ -66,7 +66,7 @@ on:
           - fieldwork
         default: fieldwork-expo
       react_native:
-        description: 'React Native version. On fieldwork-expo, 0.86.3 comes with Expo 57, and latest with the latest Expo'
+        description: 'React Native version. On fieldwork-expo, 0.86.3 comes with Expo 57 and expo-datadog 57.0.0, and latest with the latest of both'
         type: choice
         options:
           - '0.86.3'
@@ -80,7 +80,7 @@ on:
           - latest
         default: '3.11.0'
       reference_app_hang:
-        description: iOS app hang reporting of the reference SDK, in seconds (blank for off)
+        description: iOS app hang reporting of the reference SDK, in seconds (0 for off)
         default: '2'
       second_reporter:
         description: Second crash reporter version (fieldwork-expo only)
@@ -130,8 +130,8 @@ env:
   FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
   FIXTURE_REACT_NATIVE: ${{ inputs.react_native || '0.86.3' }}
   REFERENCE_SDK_VERSION: ${{ inputs.reference_sdk || '3.11.0' }}
-  # Not `||`: a blank input is a value (off), and a scheduled run has no inputs.
-  REFERENCE_APP_HANG: ${{ github.event_name == 'schedule' && '2' || inputs.reference_app_hang }}
+  # GitHub gives a blank input its default, so 0 is the value for off.
+  REFERENCE_APP_HANG: ${{ inputs.reference_app_hang || '2' }}
   SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
   SECOND_REPORTER_NATIVE_CRASHES: ${{ inputs.second_native_crashes || 'on' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
