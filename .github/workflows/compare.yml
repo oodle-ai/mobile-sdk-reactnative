@@ -65,6 +65,20 @@ on:
           - fieldwork-expo
           - fieldwork
         default: fieldwork-expo
+      react_native:
+        description: 'pinned (0.86.3, with Expo 57 and its second reporter version) or latest'
+        type: choice
+        options:
+          - pinned
+          - latest
+        default: pinned
+      reference_sdk:
+        description: 'The reference SDK: pinned (3.11.0) or latest'
+        type: choice
+        options:
+          - pinned
+          - latest
+        default: pinned
       jobs:
         description: 'all, measure (only cost or endurance, with replay on) or crash (only the crash cases of three SDKs)'
         type: choice
@@ -81,7 +95,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -96,6 +110,8 @@ env:
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
   # A scheduled run has no inputs, so the default is here too.
   FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
+  FIXTURE_REACT_NATIVE: ${{ inputs.react_native || 'pinned' }}
+  REFERENCE_SDK_VERSION: ${{ inputs.reference_sdk == 'latest' && 'latest' || '3.11.0' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
   # reference SDK, then Oodle, then the second reporter.
   COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
@@ -164,7 +180,9 @@ jobs:
           if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
           else
-            scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
+            VERSION=0.86.3
+            if [ "$FIXTURE_REACT_NATIVE" = latest ]; then VERSION=latest; fi
+            scripts/ci/create-fixture.sh "$VERSION" oodle-ai-mobile-sdk-reactnative-*.tgz both
           fi
       - name: Build release APK
         working-directory: ${{ env.FIXTURE_DIR }}/android
@@ -257,7 +275,9 @@ jobs:
           if [ "$FIXTURE" = fieldwork-expo ]; then
             scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
           else
-            scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
+            VERSION=0.86.3
+            if [ "$FIXTURE_REACT_NATIVE" = latest ]; then VERSION=latest; fi
+            scripts/ci/create-fixture.sh "$VERSION" oodle-ai-mobile-sdk-reactnative-*.tgz both
           fi
       # The Expo app needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26 for the Expo app

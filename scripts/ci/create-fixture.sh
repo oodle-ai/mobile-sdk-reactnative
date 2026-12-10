@@ -6,7 +6,8 @@
 # in one app, on each platform and React Native version.
 #
 # Usage: create-fixture.sh <react-native version> <sdk tarball> [none|oodle|reference|both]
-# The environment can send the SDKs to their real servers: see
+# REFERENCE_SDK_VERSION sets another version of the reference SDK (also
+# `latest`). The environment can send the SDKs to their real servers: see
 # write-fixture-env.mjs.
 set -euo pipefail
 
@@ -14,7 +15,7 @@ RN_VERSION="${1:?React Native version}"
 TARBALL="$(cd "$(dirname "${2:?SDK tarball}")" && pwd)/$(basename "$2")"
 PROVIDER="${3:-both}"
 # The reference SDK version of the Fieldwork One demo.
-REFERENCE_SDK_VERSION="3.12.0"
+REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.12.0}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/oodle-fixture"
 
