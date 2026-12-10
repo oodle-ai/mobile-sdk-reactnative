@@ -152,3 +152,35 @@ export function parseReferenceReplay(body, contentType) {
     };
   });
 }
+
+/**
+ * The events of an envelope of the second crash reporter. An envelope is a
+ * header line, then for each item a header line and a payload. A payload
+ * with a `length` can hold newlines. Items that are not events (sessions,
+ * client reports) are left out.
+ */
+export function parseSecondEnvelope(buffer) {
+  let at = 0;
+  const line = () => {
+    const end = buffer.indexOf(10, at);
+    const text = buffer.subarray(at, end < 0 ? buffer.length : end).toString('utf8');
+    at = end < 0 ? buffer.length : end + 1;
+    return text;
+  };
+  const events = [];
+  line();
+  while (at < buffer.length) {
+    const header = line();
+    if (!header) continue;
+    const item = JSON.parse(header);
+    let payload;
+    if (Number.isInteger(item.length)) {
+      payload = buffer.subarray(at, at + item.length).toString('utf8');
+      at += item.length + 1;
+    } else {
+      payload = line();
+    }
+    if (item.type === 'event') events.push(JSON.parse(payload));
+  }
+  return events;
+}

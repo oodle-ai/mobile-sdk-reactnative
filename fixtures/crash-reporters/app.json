@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Crashers",
+    "slug": "crashers",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "ios": { "bundleIdentifier": "ai.oodle.crashers" },
+    "android": { "package": "ai.oodle.crashers" },
+    "plugins": [
+      [
+        "expo-datadog",
+        { "errorTracking": { "iosDsyms": false, "iosSourcemaps": false, "androidSourcemaps": false, "androidProguardMappingFiles": false } }
+      ],
+      ["@sentry/react-native/expo", { "organization": "fixture", "project": "fixture", "disableAutoUpload": true }],
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+    ]
+  }
+}

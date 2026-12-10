@@ -381,6 +381,19 @@ some minutes. Run each step that downloads dependencies (npm,
 pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
 not retry a build or a check: its failure is real.
 
+The `crash-reporters` jobs of the same workflow
+(`scripts/compare/crash-reporters.sh`) run an Expo app
+(`fixtures/crash-reporters`) with Oodle, the reference SDK and a second
+crash reporter, at the pinned versions of
+`scripts/ci/create-crash-fixture.sh`. Each crash and block of the main
+thread runs with the SDKs started in each order, without Oodle, and with
+each SDK alone. The faults are real faults in the app's code: a signal
+from outside does not go the way of a bad memory access on iOS, where a
+Mach exception comes first. The second reporter takes that exception and
+then puts back the signal handlers that it found when it started, so on
+iOS Oodle gets a native crash only when it starts before that reporter.
+`crash-reporters-allowlist.json` lists the known failures.
+
 The `Replay probe` workflow (`scripts/ci/reference-replay-probe.sh`, each
 week and on request) checks if the Session Replay of the reference SDK
 records in the fixture when it sends to its own servers. In the
