@@ -15,12 +15,6 @@
   },
   {
     "platform": "ios",
-    "kind": "fatal-hang",
-    "sdk": "oodle",
-    "reason": "Oodle reports a hang when the main thread runs again. It has no report of a hang that the app did not come back from."
-  },
-  {
-    "platform": "ios",
     "kind": "js",
     "sdk": "reference",
     "after": "oodle",
