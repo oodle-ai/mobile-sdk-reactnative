@@ -9,7 +9,8 @@ name: Compare with the reference SDK
 #   parity  both SDKs on the same launches; where their data differs,
 #           one of them is wrong. A difference fails the job, unless
 #           scripts/compare/parity-allowlist.json explains it.
-#   cost    no SDK, Oodle and the reference SDK in turn on the same walks: CPU,
+#   cost    no SDK, the reference SDK, and Oodle added next to it, in turn on
+#           the same walks (the second reporter runs with the last two): CPU,
 #           memory, start time, frames, bytes and requests of each.
 # The crash-reporters jobs run an Expo app with pinned versions of the
 # reference SDK and of a second crash reporter next to Oodle
@@ -32,14 +33,14 @@ on:
         description: Launches with both SDKs, for parity
         default: '20'
       cost_rounds:
-        description: Rounds of no SDK, Oodle and the reference SDK, for cost (a multiple of 3, so each SDK runs first as often)
+        description: Rounds of the cost providers (a multiple of their count, so each runs first as often)
         default: '6'
       cost_launches:
         description: Launches for each SDK in a round
         default: '5'
       providers:
-        description: SDKs that the cost runs compare
-        default: none oodle reference
+        description: 'What the cost runs compare: none, oodle (Oodle alone), reference (the app without Oodle), both (with Oodle added)'
+        default: none reference both
       steps:
         description: Steps of each walk
         default: '12'
@@ -120,7 +121,7 @@ env:
   PARITY_LAUNCHES: ${{ inputs.parity_launches || '20' }}
   ROUNDS: ${{ inputs.cost_rounds || '6' }}
   LAUNCHES: ${{ inputs.cost_launches || '5' }}
-  PROVIDERS: ${{ inputs.providers || 'none oodle reference' }}
+  PROVIDERS: ${{ inputs.providers || 'none reference both' }}
   COST_STEPS: ${{ inputs.steps || '12' }}
   COST_STEP_MS: ${{ inputs.step_ms || '800' }}
   COST_ROWS: ${{ inputs.rows || '0' }}

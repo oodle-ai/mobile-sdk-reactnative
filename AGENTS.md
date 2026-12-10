@@ -353,7 +353,9 @@ and replay, so one build serves every run.
   Each request that reaches the stand-in API with a sampled `traceparent`
   must have its trace on Oodle's resource (`traced-requests`) and an Oodle
   client span with its ids on the session of the launch (`client-spans`).
-- Cost: no SDK, Oodle and the reference SDK in turn, on the same walks
+- Cost: no SDK, the reference SDK, and Oodle added next to it (`none
+  reference both`, the default of the workflow; `oodle` measures Oodle
+  alone) in turn, on the same walks
   and device, with the settings that each SDK ships with
   (`SDK_SETTINGS=shipped`), not the fast uploads and debug log of the CI
   checks. `cost.mjs` reports CPU (all threads, the main thread, the JS
