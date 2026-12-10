@@ -12,7 +12,8 @@
 // reporter of the Expo fixture also sends to its own servers. FIXTURE_HOST
 // sets the host of the mock collector, for a build for a real device.
 // SECOND_REPORTER_NATIVE_CRASHES=off turns off the native crash reporting
-// of the second reporter.
+// of the second reporter. REFERENCE_APP_HANG is the time in seconds from
+// which the reference SDK reports an iOS app hang (default 2), or `off`.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -49,7 +50,9 @@ export function fixtureEnv(provider, env) {
   // A real device reaches the mock collector through `adb reverse`, as localhost.
   const host = env.FIXTURE_HOST ? { host: env.FIXTURE_HOST } : {};
   const native = env.SECOND_REPORTER_NATIVE_CRASHES === 'off' ? { secondNativeCrashes: false } : {};
-  return { provider, referenceProbe, live, ...second, ...host, ...native };
+  const seconds = Number(env.REFERENCE_APP_HANG);
+  const hang = env.REFERENCE_APP_HANG === 'off' ? { referenceAppHang: null } : seconds > 0 ? { referenceAppHang: seconds } : {};
+  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang };
 }
 
 // realpath: Node gives import.meta.url with symlinks resolved.

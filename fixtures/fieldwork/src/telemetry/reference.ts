@@ -20,6 +20,7 @@ import {
   apiHost,
   collectorUrl,
   oodleConfig,
+  referenceAppHangSeconds,
   referenceConfig,
   referenceOwnServers,
   referenceProbe,
@@ -100,8 +101,7 @@ export const reference: Telemetry = {
             { match: apiHost, propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT] },
           ],
           nativeCrashReportEnabled: true,
-          // The iOS app hang reports of the apps that this one stands for.
-          appHangThreshold: 2.0,
+          ...(referenceAppHangSeconds ? { appHangThreshold: referenceAppHangSeconds } : {}),
           trackNonFatalAnrs: !crashCase,
           trackFrustrations: true,
           longTaskThresholdMs: 200,

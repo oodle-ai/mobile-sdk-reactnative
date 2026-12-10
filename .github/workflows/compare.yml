@@ -79,6 +79,13 @@ on:
           - '3.11.0'
           - latest
         default: '3.11.0'
+      reference_app_hang:
+        description: iOS app hang reporting of the reference SDK, in seconds
+        type: choice
+        options:
+          - '2'
+          - 'off'
+        default: '2'
       second_reporter:
         description: Second crash reporter version (fieldwork-expo only)
         type: choice
@@ -110,7 +117,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -127,6 +134,7 @@ env:
   FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
   FIXTURE_REACT_NATIVE: ${{ inputs.react_native || '0.86.3' }}
   REFERENCE_SDK_VERSION: ${{ inputs.reference_sdk || '3.11.0' }}
+  REFERENCE_APP_HANG: ${{ inputs.reference_app_hang || '2' }}
   SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
   SECOND_REPORTER_NATIVE_CRASHES: ${{ inputs.second_native_crashes || 'on' }}
   # The Expo app starts the SDKs as the apps that it stands for: the

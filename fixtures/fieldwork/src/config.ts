@@ -22,6 +22,8 @@ const fixtureEnv = values as {
   } | null;
   /** The host of the mock collector, for a build for a real device (FIXTURE_HOST). */
   host?: string;
+  /** The iOS app hang time of the reference SDK in seconds, or null for off. */
+  referenceAppHang?: number | null;
   /** False turns off the native crash reporting of the second crash reporter. */
   secondNativeCrashes?: boolean;
   /** The DSN of the second crash reporter on its own servers (LIVE=1). */
@@ -60,6 +62,9 @@ export const apiUrl = `http://${host}:4319/api`;
  * when the build has a DSN for them, otherwise the mock collector.
  */
 export const secondReporterDsn = fixtureEnv.secondDsn ?? `http://abc123@${host}:4318/1`;
+
+/** As in the apps that this one stands for, 2 s unless the build says otherwise. */
+export const referenceAppHangSeconds = fixtureEnv.referenceAppHang === undefined ? 2 : fixtureEnv.referenceAppHang;
 
 export const secondReporterNativeCrashes = fixtureEnv.secondNativeCrashes !== false;
 
