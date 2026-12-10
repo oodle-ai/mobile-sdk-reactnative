@@ -397,7 +397,7 @@ as an Expo app
 (`scripts/ci/create-expo-fixture.sh`, files in `fixtures/fieldwork-expo`)
 at the pinned versions of an app that has the reference SDK and a second
 crash reporter. `fieldwork` is a new app on the latest React Native, which
-CI also builds and runs on each pull request. In the Expo app the second reporter starts in the
+CI also builds and runs on each pull request. In both apps of a compare run the second reporter starts in the
 launches of the reference SDK, after the others, so `reference` is the app
 as it is and `both` is the app with Oodle added. It sends to its own
 servers in a live run with the `SECOND_REPORTER_DSN` secret, otherwise to
@@ -405,10 +405,11 @@ the mock collector.
 
 The `react_native`, `reference_sdk` and `second_reporter` inputs are a
 version (React Native 0.86.3, the reference SDK 3.11.0 and the second
-reporter 8.14.3, which the daily run uses) or `latest`. The second
-reporter is in the Expo app only. They do not change the versions of the
-crash reporter fixture. `second_native_crashes` turns the native crash
-reporting of the second reporter in the Expo app off (default on), and
+reporter 8.14.3, which the daily run uses) or `latest`. Both Fieldwork
+apps of a compare run have the second reporter; the pull request checks of
+CI build `fieldwork` without it. The inputs do not change the versions of
+the crash reporter fixture. `second_native_crashes` turns the native crash
+reporting of the second reporter off (default on), and
 `reference_app_hang` is the time in seconds of the iOS app hang reporting
 of the reference SDK in the Fieldwork apps (default 2; 0 for off).
 

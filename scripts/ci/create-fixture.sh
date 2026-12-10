@@ -7,8 +7,9 @@
 #
 # Usage: create-fixture.sh <react-native version> <sdk tarball> [none|oodle|reference|both]
 # REFERENCE_SDK_VERSION sets another version of the reference SDK (also
-# `latest`). The environment can send the SDKs to their real servers: see
-# write-fixture-env.mjs.
+# `latest`). SECOND_REPORTER_VERSION adds the second crash reporter, as in
+# the Expo fixture (the compare runs set it, CI does not). The environment
+# can send the SDKs to their real servers: see write-fixture-env.mjs.
 set -euo pipefail
 
 RN_VERSION="${1:?React Native version}"
@@ -44,10 +45,15 @@ cd OodleExample
 retry npm install --no-audit --no-fund "$TARBALL" \
   "@datadog/mobile-react-native@$REFERENCE_SDK_VERSION" \
   "@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION" \
-  "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION"
+  "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION" \
+  ${SECOND_REPORTER_VERSION:+"@sentry/react-native@$SECOND_REPORTER_VERSION"}
 
 # fixtures/fieldwork has the paths of the app.
 cp -R "$REPO/fixtures/fieldwork/." .
+# The second reporter's own file replaces the one that starts none.
+if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then
+  cp "$REPO/fixtures/fieldwork-expo/src/telemetry/second.ts" src/telemetry/second.ts
+fi
 node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
 
 # Turn on R8 in release builds, so the consumer keep rules of both SDKs

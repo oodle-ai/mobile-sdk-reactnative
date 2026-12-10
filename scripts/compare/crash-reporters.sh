@@ -23,7 +23,9 @@
 # Environment: KINDS and ORDERS (space-separated; an order is SDK names with
 #   commas), GAP (ms between SDK starts: 1500 or 0), SIMULATOR (iOS,
 #   default booted), MAX_RETRIES (default 5), CRASH_APP_ID and
-#   CRASH_APP_PROCESS (the app, when it is not the crash reporter fixture).
+#   CRASH_APP_PROCESS (the app, when it is not the crash reporter fixture),
+#   AFTER_SECONDS (how long the start after a crash runs, to send it;
+#   default 25).
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -162,7 +164,7 @@ run_case() {
   stop_app
   set_scenario after "$order" none 0
   start_app
-  sleep 25
+  sleep "${AFTER_SECONDS:-25}"
   stop_app
   stop_collector
   save_device_log "$dir/device.log" "$since"

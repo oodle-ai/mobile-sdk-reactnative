@@ -83,14 +83,14 @@ on:
         description: iOS app hang reporting of the reference SDK, in seconds (0 for off)
         default: '2'
       second_reporter:
-        description: Second crash reporter version (fieldwork-expo only)
+        description: Second crash reporter version
         type: choice
         options:
           - '8.14.3'
           - latest
         default: '8.14.3'
       second_native_crashes:
-        description: Native crash reporting of the second reporter (fieldwork-expo only)
+        description: Native crash reporting of the second reporter
         type: choice
         options:
           - 'on'

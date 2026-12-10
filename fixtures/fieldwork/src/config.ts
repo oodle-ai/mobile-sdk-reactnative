@@ -58,7 +58,7 @@ export const apiHost = host;
 export const apiUrl = `http://${host}:4319/api`;
 
 /**
- * Where the second crash reporter (Expo fixture) sends: its own servers
+ * Where the second crash reporter sends: its own servers
  * when the build has a DSN for them, otherwise the mock collector.
  */
 export const secondReporterDsn = fixtureEnv.secondDsn ?? `http://abc123@${host}:4318/1`;
