@@ -273,6 +273,8 @@ export function uninstallConsoleTracking() {
  * its JS stack, so its native copy is not sent. Exported for tests.
  */
 export function isNativeCopyOfJsFatal(crash: NativeCrash, jsFatalAt: number): boolean {
+  // A JS fatal during a hang ended the app, not the hang.
+  if (crash.source === 'app_hang') return jsFatalAt > 0 && jsFatalAt >= (crash.timestamp || 0);
   return (
     jsFatalAt > 0 &&
     JS_FATAL_NATIVE_TYPE.test(crash.type || '') &&
@@ -307,8 +309,8 @@ export function reportPendingCrash() {
     exception_message: clip(crash.message || crash.type, MAX_MESSAGE_CHARS),
     exception_type: crash.type,
     exception_stacktrace: clip(crash.stack || '', MAX_STACK_CHARS),
-    // A system ANR record ended the app too, so it counts as a crash.
-    error_source: crash.source === 'anr' ? 'anr' : 'native',
+    // An ANR or a hang that ended the app counts as a crash too.
+    error_source: crash.source === 'anr' || crash.source === 'app_hang' ? crash.source : 'native',
     error_is_crash: 1,
     error_handling: 'unhandled',
   });

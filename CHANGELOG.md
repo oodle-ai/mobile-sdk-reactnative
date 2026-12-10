@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- iOS: a hang that the app does not come back from is reported as a crash
+  (`error_source` `app_hang`, `exception_type` `AppHang`) at the next
+  start, on the session that hung. Before, only a hang that ended was
+  reported. It has no stack, and needs `trackAnrs` (on by default).
+
 ## 0.1.8
 
 - Long task detection uses one repeating timer, not a new timer each

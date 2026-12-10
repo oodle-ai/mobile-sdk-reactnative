@@ -321,7 +321,7 @@ public final class OodleRumImpl: NSObject {
       w.configure(thresholdMs: ms, foreground: foreground)
       w.setEnabled(true)
     } else {
-      let w = HangWatchdog(thresholdMs: ms, events: events)
+      let w = HangWatchdog(thresholdMs: ms, events: events, directory: directory)
       w.configure(thresholdMs: ms, foreground: foreground)
       w.start()
       watchdog = w
@@ -475,6 +475,7 @@ final class NativeEventQueue {
 /// not sampled.
 final class HangWatchdog {
   private let events: NativeEventQueue
+  private let pending: PendingHang
   private var thread: Thread?
   private let condition = NSCondition()
   // Guarded by `condition`.
@@ -488,15 +489,19 @@ final class HangWatchdog {
   /// is not recorded.
   private var pauses = 0
 
-  init(thresholdMs: Double, events: NativeEventQueue) {
+  init(thresholdMs: Double, events: NativeEventQueue, directory: URL) {
     self.thresholdMs = thresholdMs
     self.events = events
+    // The name that OodleCrashReporter reads at the next start.
+    pending = PendingHang(file: directory.appendingPathComponent("crash-hang.json"))
     let center = NotificationCenter.default
     center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
       self?.update {
         $0.foreground = false
         $0.pauses &+= 1
       }
+      // iOS can end an app in the background at any time. That is not a hang.
+      self?.pending.clear()
     }
     center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
       self?.update { $0.foreground = true }
@@ -549,8 +554,20 @@ final class HangWatchdog {
       condition.unlock()
       let semaphore = DispatchSemaphore(value: 0)
       let postedAt = CACurrentMediaTime()
-      DispatchQueue.main.async { semaphore.signal() }
+      let probe = pending.nextProbe()
+      DispatchQueue.main.async { [pending] in
+        // The main thread removes the record itself: iOS can suspend the app
+        // before the watchdog thread runs again.
+        pending.end(probe)
+        semaphore.signal()
+      }
       if semaphore.wait(timeout: .now() + .milliseconds(finiteInt(threshold))) == .timedOut {
+        // The app can end before the main thread runs again, so the hang goes
+        // to disk now. A debugger blocks the main thread on purpose.
+        if counts(since: epoch) && !HangWatchdog.isDebugged() {
+          let blockedMs = (CACurrentMediaTime() - postedAt) * 1000
+          pending.record(probe, startedAt: OodleRumImpl.nowMs() - finiteInt64(blockedMs))
+        }
         // Still blocked: wait for the end so the event has the full duration.
         semaphore.wait()
         let blockedMs = (CACurrentMediaTime() - postedAt) * 1000
@@ -565,6 +582,73 @@ final class HangWatchdog {
       }
       Thread.sleep(forTimeInterval: 0.5)
     }
+  }
+
+  private static func isDebugged() -> Bool {
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0 else { return false }
+    return info.kp_proc.p_flag & P_TRACED != 0
+  }
+}
+
+/// The record on disk of a hang that has not ended. It is still there at the
+/// next start only when the app ended while its main thread was blocked.
+final class PendingHang {
+  private let file: URL
+  private let lock = NSLock()
+  // Guarded by `lock`.
+  private var probe = 0
+  private var ended = 0
+  private var written = false
+
+  init(file: URL) {
+    self.file = file
+  }
+
+  /// The number of the next block that the watchdog sends to the main queue.
+  func nextProbe() -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    probe &+= 1
+    return probe
+  }
+
+  /// Writes the record, unless the block `number` ran in the meantime.
+  func record(_ number: Int, startedAt: Int64) {
+    lock.lock()
+    defer { lock.unlock() }
+    if ended == number { return }
+    let hang: [String: Any] = [
+      "timestamp": startedAt,
+      "type": "AppHang",
+      "message": "App hang: the app ended while its main thread was blocked",
+      "stack": "",
+      "source": "app_hang",
+    ]
+    guard let data = try? JSONSerialization.data(withJSONObject: hang) else { return }
+    written = (try? data.write(to: file, options: .atomic)) != nil
+  }
+
+  /// The block `number` ran on the main thread.
+  func end(_ number: Int) {
+    lock.lock()
+    defer { lock.unlock() }
+    ended = number
+    removeLocked()
+  }
+
+  func clear() {
+    lock.lock()
+    defer { lock.unlock() }
+    removeLocked()
+  }
+
+  private func removeLocked() {
+    if !written { return }
+    written = false
+    try? FileManager.default.removeItem(at: file)
   }
 }
 

@@ -42,8 +42,11 @@ export interface NativeCrash {
   type: string;
   message: string;
   stack: string;
-  /** Where the crash was seen: the JVM or iOS handlers, or the system exit record. */
-  source: 'android' | 'ios' | 'native' | 'anr';
+  /**
+   * Where the crash was seen: the JVM or iOS handlers, the system exit
+   * record (`native`, `anr`), or the iOS hang watchdog (`app_hang`).
+   */
+  source: 'android' | 'ios' | 'native' | 'anr' | 'app_hang';
 }
 
 const mod: Spec | null = NativeOodleRum ?? null;

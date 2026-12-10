@@ -108,7 +108,7 @@ OodleSessionReplay.start() / .stop() / .isRecording()
 | `traceSampleRate` | `100` | Percentage of traced requests marked as sampled |
 | `sendClientSpans` | `true` | A client span to Oodle APM for each sampled request that gets trace headers. See [Traces](#traces) |
 | `nativeCrashReporting` | `true` | JVM exceptions (Android), NSExceptions and fatal signals (iOS) |
-| `trackAnrs` / `anrThresholdMs` | `true` / 5000 Android, 2000 iOS | Main thread watchdog |
+| `trackAnrs` / `anrThresholdMs` | `true` / 5000 Android, 2000 iOS | Main thread watchdog. On iOS, an app that ends while its main thread is blocked sends the hang as a crash at the next start |
 | `longTaskThresholdMs` | `200` | JS thread block that counts as a long task, or `false` |
 | `vitals` | `true` | Refresh rate, slow and frozen frames, memory, CPU per view |
 | `tags` | none | Tags on every event |
