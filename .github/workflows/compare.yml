@@ -18,7 +18,7 @@ name: Compare with the reference SDK
 # The `fixture` input chooses the app: fieldwork-expo (the Fieldwork
 # fixture as an Expo app with the three SDKs, also for the crash cases) or
 # fieldwork (a new React Native app, with the crash cases on
-# fixtures/crash-reporters). The daily run uses fieldwork.
+# fixtures/crash-reporters). The daily run uses fieldwork-expo.
 # Each job writes its reports to the job summary and keeps the collector
 # data as an artifact. It takes longer than CI, so it runs each day and
 # on request, not on each pull request.
@@ -59,7 +59,7 @@ on:
         description: Measure the app's responsiveness (on or off)
         default: 'off'
       fixture:
-        description: The app that runs. The daily run uses fieldwork.
+        description: The app that runs. The daily run uses fieldwork-expo.
         type: choice
         options:
           - fieldwork-expo
@@ -94,11 +94,11 @@ env:
   COST_ROWS: ${{ inputs.rows || '0' }}
   COST_VITALS: ${{ inputs.vitals || 'off' }}
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
-  # A scheduled run has no inputs: it runs fieldwork, on the latest React Native.
-  FIXTURE: ${{ inputs.fixture || 'fieldwork' }}
+  # A scheduled run has no inputs, so the default is here too.
+  FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
   # reference SDK, then Oodle, then the second reporter.
-  COST_ORDER: ${{ inputs.fixture == 'fieldwork-expo' && 'reference-first' || '' }}
+  COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
   SENTRY_DISABLE_AUTO_UPLOAD: 'true'
 
 jobs:
@@ -261,7 +261,7 @@ jobs:
           fi
       # The Expo app needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26 for the Expo app
-        if: inputs.fixture == 'fieldwork-expo'
+        if: inputs.fixture != 'fieldwork'
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Install ccache
         env:

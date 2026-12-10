@@ -392,11 +392,12 @@ pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
 not retry a build or a check: its failure is real.
 
 The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the
-default of a run on request, is the Fieldwork fixture as an Expo app
+default of the daily run and of a run on request, is the Fieldwork fixture
+as an Expo app
 (`scripts/ci/create-expo-fixture.sh`, files in `fixtures/fieldwork-expo`)
 at the pinned versions of an app that has the reference SDK and a second
-crash reporter. `fieldwork`, which the daily run uses, is a new app on the
-latest React Native. In the Expo app the second reporter starts in the
+crash reporter. `fieldwork` is a new app on the latest React Native, which
+CI also builds and runs on each pull request. In the Expo app the second reporter starts in the
 launches of the reference SDK, after the others, so `reference` is the app
 as it is and `both` is the app with Oodle added. It sends to its own
 servers in a live run with the `SECOND_REPORTER_DSN` secret, otherwise to
