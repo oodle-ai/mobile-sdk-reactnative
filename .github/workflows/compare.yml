@@ -468,7 +468,7 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(inputs.jobs == 'crash-trials' && '["trials"]' || inputs.jobs == 'crash' && '["cases"]' || '["cases","trials"]') }}
-    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 120 }}
+    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 180 }}
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
@@ -521,6 +521,9 @@ jobs:
       - name: Run the crash cases on the simulator
         env:
           CRASH_TRIALS: ${{ matrix.part == 'trials' && (inputs.crash_trials || '60') || '' }}
+          # In the large app, the second reporter takes some 20 s to send a
+          # native crash after the restart. The JavaScript trials do not need it.
+          AFTER_SECONDS: ${{ matrix.part == 'cases' && inputs.fixture != 'fieldwork' && '60' || '25' }}
         run: |
           APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/${CRASH_APP_PROCESS:-Crashers}.app"
           if [ -n "$CRASH_TRIALS" ]; then
