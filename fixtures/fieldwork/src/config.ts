@@ -20,6 +20,14 @@ const fixtureEnv = values as {
     oodle: { instanceId: string; apiKey: string; endpoint: string };
     reference: ReferenceCredentials;
   } | null;
+  /** The host of the mock collector, for a build for a real device (FIXTURE_HOST). */
+  host?: string;
+  /** The iOS app hang time of the reference SDK in seconds, or null for off. */
+  referenceAppHang?: number | null;
+  /** False turns off the native crash reporting of the second crash reporter. */
+  secondNativeCrashes?: boolean;
+  /** The DSN of the second crash reporter on its own servers (LIVE=1). */
+  secondDsn?: string;
 };
 
 export const telemetryProvider = fixtureEnv.provider;
@@ -40,7 +48,7 @@ export const shippedSettings = () => sdkSettings === 'shipped';
 
 // The CI mock collector runs on the host. The Android emulator reaches the
 // host at 10.0.2.2; the iOS simulator shares its network.
-const host = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
+const host = fixtureEnv.host ?? (Platform.OS === 'android' ? '10.0.2.2' : 'localhost');
 export const collectorUrl = `http://${host}:4318`;
 // The stand-in app API of the mock collector (--api-port). Requests to
 // it are app traffic: they get trace headers and become resource events.
@@ -48,6 +56,17 @@ export const collectorUrl = `http://${host}:4318`;
 // `new URL(...).hostname` throws.
 export const apiHost = host;
 export const apiUrl = `http://${host}:4319/api`;
+
+/**
+ * Where the second crash reporter sends: its own servers
+ * when the build has a DSN for them, otherwise the mock collector.
+ */
+export const secondReporterDsn = fixtureEnv.secondDsn ?? `http://abc123@${host}:4318/1`;
+
+/** As in the apps that this one stands for, 2 s unless the build says otherwise. */
+export const referenceAppHangSeconds = fixtureEnv.referenceAppHang === undefined ? 2 : fixtureEnv.referenceAppHang;
+
+export const secondReporterNativeCrashes = fixtureEnv.secondNativeCrashes !== false;
 
 /** The real servers of both SDKs (LIVE=1 in write-fixture-env.mjs), or null. */
 const live = fixtureEnv.live;

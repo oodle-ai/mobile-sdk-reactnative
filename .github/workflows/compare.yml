@@ -9,12 +9,17 @@ name: Compare with the reference SDK
 #   parity  both SDKs on the same launches; where their data differs,
 #           one of them is wrong. A difference fails the job, unless
 #           scripts/compare/parity-allowlist.json explains it.
-#   cost    no SDK, Oodle and the reference SDK in turn on the same walks: CPU,
+#   cost    no SDK, the reference SDK, and Oodle added next to it, in turn on
+#           the same walks (the second reporter runs with the last two): CPU,
 #           memory, start time, frames, bytes and requests of each.
 # The crash-reporters jobs run an Expo app with pinned versions of the
 # reference SDK and of a second crash reporter next to Oodle
 # (scripts/compare/crash-reporters.sh): crashes and blocks of the main
 # thread, with the SDKs started in each order.
+# The `fixture` input chooses the app: fieldwork-expo (the Fieldwork
+# fixture as an Expo app with the three SDKs, also for the crash cases) or
+# fieldwork (a new React Native app, with the crash cases on
+# fixtures/crash-reporters). The daily run uses fieldwork-expo.
 # Each job writes its reports to the job summary and keeps the collector
 # data as an artifact. It takes longer than CI, so it runs each day and
 # on request, not on each pull request.
@@ -28,14 +33,14 @@ on:
         description: Launches with both SDKs, for parity
         default: '20'
       cost_rounds:
-        description: Rounds of no SDK, Oodle and the reference SDK, for cost (a multiple of 3, so each SDK runs first as often)
+        description: Rounds of the cost providers (a multiple of their count, so each runs first as often)
         default: '6'
       cost_launches:
         description: Launches for each SDK in a round
         default: '5'
       providers:
-        description: SDKs that the cost runs compare
-        default: none oodle reference
+        description: 'What the cost runs compare: none, oodle (Oodle alone), reference (the app without Oodle), both (with Oodle added)'
+        default: none reference both
       steps:
         description: Steps of each walk
         default: '12'
@@ -52,26 +57,88 @@ on:
         description: Minutes of one long walk for each SDK, charted over time, in place of the cost rounds (empty for none)
         default: ''
       vitals:
-        description: Measure the app's responsiveness (on or off)
-        default: 'off'
+        description: Measure the app's responsiveness in the cost runs (on or off). The measure adds CPU time of its own to each setup
+        default: 'on'
+      fixture:
+        description: The app that runs. The daily run uses fieldwork-expo.
+        type: choice
+        options:
+          - fieldwork-expo
+          - fieldwork
+        default: fieldwork-expo
+      react_native:
+        description: 'React Native version. On fieldwork-expo, 0.86.3 comes with Expo 57 and expo-datadog 57.0.0, and latest with the latest of both'
+        type: choice
+        options:
+          - '0.86.3'
+          - latest
+        default: '0.86.3'
+      reference_sdk:
+        description: Reference SDK version
+        type: choice
+        options:
+          - '3.11.0'
+          - latest
+        default: '3.11.0'
+      reference_app_hang:
+        description: iOS app hang reporting of the reference SDK, in seconds (0 for off)
+        default: '2'
+      second_reporter:
+        description: Second crash reporter version
+        type: choice
+        options:
+          - '8.14.3'
+          - latest
+        default: '8.14.3'
+      second_native_crashes:
+        description: Native crash reporting of the second reporter
+        type: choice
+        options:
+          - 'on'
+          - 'off'
+        default: 'on'
+      jobs:
+        description: 'all (as the daily run), measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
+        type: choice
+        options:
+          - all
+          - measure
+          - crash
+          - crash-trials
+        default: all
+      crash_trials:
+        description: Repeats of the JavaScript fatal case, for jobs all and crash-trials
+        default: '60'
 
 permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
   PARITY_LAUNCHES: ${{ inputs.parity_launches || '20' }}
   ROUNDS: ${{ inputs.cost_rounds || '6' }}
   LAUNCHES: ${{ inputs.cost_launches || '5' }}
-  PROVIDERS: ${{ inputs.providers || 'none oodle reference' }}
+  PROVIDERS: ${{ inputs.providers || 'none reference both' }}
   COST_STEPS: ${{ inputs.steps || '12' }}
   COST_STEP_MS: ${{ inputs.step_ms || '800' }}
   COST_ROWS: ${{ inputs.rows || '0' }}
-  COST_VITALS: ${{ inputs.vitals || 'off' }}
+  COST_VITALS: ${{ inputs.vitals || 'on' }}
   ENDURANCE_MIN: ${{ inputs.endurance_min }}
+  # A scheduled run has no inputs, so the default is here too.
+  FIXTURE: ${{ inputs.fixture || 'fieldwork-expo' }}
+  FIXTURE_REACT_NATIVE: ${{ inputs.react_native || '0.86.3' }}
+  REFERENCE_SDK_VERSION: ${{ inputs.reference_sdk || '3.11.0' }}
+  # GitHub gives a blank input its default, so 0 is the value for off.
+  REFERENCE_APP_HANG: ${{ inputs.reference_app_hang || '2' }}
+  SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
+  SECOND_REPORTER_NATIVE_CRASHES: ${{ inputs.second_native_crashes || 'on' }}
+  # The Expo app starts the SDKs as the apps that it stands for: the
+  # reference SDK, then Oodle, then the second reporter.
+  COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
 
 jobs:
   sdk:
@@ -98,17 +165,18 @@ jobs:
 
   android:
     needs: sdk
+    if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON(inputs.live == 'on' && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_CRASH: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_PARITY: ${{ inputs.live == 'on' && '1' || '0' }}
+      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -130,7 +198,13 @@ jobs:
           REFERENCE_PROBE_APPLICATION_ID: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_APPLICATION_ID || '' }}
           REFERENCE_PROBE_CLIENT_TOKEN: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_CLIENT_TOKEN || '' }}
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
-        run: scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
+          SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
+        run: |
+          if [ "$FIXTURE" = fieldwork-expo ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+          else
+            scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+          fi
       - name: Build release APK
         working-directory: ${{ env.FIXTURE_DIR }}/android
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
@@ -189,17 +263,18 @@ jobs:
 
   ios:
     needs: sdk
+    if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: macos-15
     timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON(inputs.live == 'on' && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_CRASH: ${{ inputs.live == 'on' && '1' || '0' }}
-      SKIP_PARITY: ${{ inputs.live == 'on' && '1' || '0' }}
+      SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -216,7 +291,17 @@ jobs:
           REFERENCE_PROBE_APPLICATION_ID: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_APPLICATION_ID || '' }}
           REFERENCE_PROBE_CLIENT_TOKEN: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_CLIENT_TOKEN || '' }}
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
-        run: scripts/ci/create-fixture.sh latest oodle-ai-mobile-sdk-reactnative-*.tgz both
+          SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
+        run: |
+          if [ "$FIXTURE" = fieldwork-expo ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+          else
+            scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+          fi
+      # The Expo app needs Swift 6.2. The default Xcode of this image is older.
+      - name: Select Xcode 26 for the Expo app
+        if: inputs.fixture != 'fieldwork'
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Install ccache
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -227,8 +312,12 @@ jobs:
         # retry, so retry.sh runs pod install again. A finished download
         # stays in ~/Library/Caches/ReactNative and is not downloaded again.
         run: |
-          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
-          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
+          if [ -f Gemfile ] || [ -f ../Gemfile ]; then
+            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
+            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
+          else
+            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install
+          fi
       # Uses the compiled objects that ci.yml saves. This workflow does not
       # save its own.
       - name: Restore ccache
@@ -308,7 +397,7 @@ jobs:
 
   crash-reporters-android:
     needs: sdk
-    if: inputs.live != 'on'
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -324,7 +413,18 @@ jobs:
           distribution: zulu
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Create the crash case app
+        run: |
+          if [ "$FIXTURE" = fieldwork-expo ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            {
+              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+              echo "CRASH_APP_ID=com.oodleexample"
+              echo "CRASH_APP_PROCESS=OodleExample"
+            } >> "$GITHUB_ENV"
+          else
+            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+          fi
       - name: Build release APK
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/android
         env:
@@ -361,9 +461,15 @@ jobs:
 
   crash-reporters-ios:
     needs: sdk
-    if: inputs.live != 'on'
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' }}
     runs-on: macos-15
-    timeout-minutes: 120
+    # cases: each crash and block in each start order. trials: the
+    # JavaScript fatal case again and again, which takes hours.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.jobs == 'crash-trials' && '["trials"]' || inputs.jobs == 'crash' && '["cases"]' || '["cases","trials"]') }}
+    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 180 }}
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
@@ -377,7 +483,18 @@ jobs:
       # The fixture needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
-      - run: scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+      - name: Create the crash case app
+        run: |
+          if [ "$FIXTURE" = fieldwork-expo ]; then
+            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            {
+              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+              echo "CRASH_APP_ID=org.reactjs.native.example.OodleExample"
+              echo "CRASH_APP_PROCESS=OodleExample"
+            } >> "$GITHUB_ENV"
+          else
+            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+          fi
       - name: Install pods
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
         run: '"$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install'
@@ -386,7 +503,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/crash-reporters"
           LOG="$RUNNER_TEMP/crash-reporters/xcodebuild.log"
-          if ! xcodebuild -workspace Crashers.xcworkspace -scheme Crashers \
+          APP_NAME="${CRASH_APP_PROCESS:-Crashers}"
+          if ! xcodebuild -workspace "$APP_NAME.xcworkspace" -scheme "$APP_NAME" \
             -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
@@ -402,9 +520,20 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           echo "SIMULATOR=$DEVICE" >> "$GITHUB_ENV"
       - name: Run the crash cases on the simulator
-        run: bash scripts/compare/crash-reporters.sh ios "$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/Crashers.app" "$RUNNER_TEMP/crash-reporters"
+        env:
+          CRASH_TRIALS: ${{ matrix.part == 'trials' && (inputs.crash_trials || '60') || '' }}
+          # In the large app, the second reporter takes some 20 s to send a
+          # native crash after the restart. The JavaScript trials do not need it.
+          AFTER_SECONDS: ${{ matrix.part == 'cases' && inputs.fixture != 'fieldwork' && '60' || '25' }}
+        run: |
+          APP="$CRASH_FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/${CRASH_APP_PROCESS:-Crashers}.app"
+          if [ -n "$CRASH_TRIALS" ]; then
+            bash scripts/compare/js-fatal-trials.sh ios "$APP" "$RUNNER_TEMP/crash-reporters" "$CRASH_TRIALS"
+          else
+            bash scripts/compare/crash-reporters.sh ios "$APP" "$RUNNER_TEMP/crash-reporters"
+          fi
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crash-reporters-ios
+          name: ${{ matrix.part == 'trials' && 'crash-trials-ios' || 'crash-reporters-ios' }}
           path: ${{ runner.temp }}/crash-reporters

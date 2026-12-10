@@ -353,7 +353,9 @@ and replay, so one build serves every run.
   Each request that reaches the stand-in API with a sampled `traceparent`
   must have its trace on Oodle's resource (`traced-requests`) and an Oodle
   client span with its ids on the session of the launch (`client-spans`).
-- Cost: no SDK, Oodle and the reference SDK in turn, on the same walks
+- Cost: no SDK, the reference SDK, and Oodle added next to it (`none
+  reference both`, the default of the workflow; `oodle` measures Oodle
+  alone) in turn, on the same walks
   and device, with the settings that each SDK ships with
   (`SDK_SETTINGS=shipped`), not the fast uploads and debug log of the CI
   checks. `cost.mjs` reports CPU (all threads, the main thread, the JS
@@ -390,6 +392,44 @@ A run must not fail because a package server was slow or down for
 some minutes. Run each step that downloads dependencies (npm,
 pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
 not retry a build or a check: its failure is real.
+
+The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the
+default of the daily run and of a run on request, is the Fieldwork fixture
+as an Expo app
+(`scripts/ci/create-expo-fixture.sh`, files in `fixtures/fieldwork-expo`)
+at the pinned versions of an app that has the reference SDK and a second
+crash reporter. `fieldwork` is a new app on the latest React Native, which
+CI also builds and runs on each pull request. In both apps of a compare run the second reporter starts in the
+launches of the reference SDK, after the others, so `reference` is the app
+as it is and `both` is the app with Oodle added. It sends to its own
+servers in a live run with the `SECOND_REPORTER_DSN` secret, otherwise to
+the mock collector.
+
+The `react_native`, `reference_sdk` and `second_reporter` inputs are a
+version (React Native 0.86.3, the reference SDK 3.11.0 and the second
+reporter 8.14.3, which the daily run uses) or `latest`. Both Fieldwork
+apps of a compare run have the second reporter; the pull request checks of
+CI build `fieldwork` without it. The inputs do not change the versions of
+the crash reporter fixture. `second_native_crashes` turns the native crash
+reporting of the second reporter off (default on), and
+`reference_app_hang` is the time in seconds of the iOS app hang reporting
+of the reference SDK in the Fieldwork apps (default 2; 0 for off).
+
+The crash cases of the `crash-reporters` jobs run on the Expo app with
+`fieldwork-expo`: it has the same native module for the faults
+(`fixtures/crash-reporters/modules`), and the crash comes while its screen
+runs, with session replay on. With `fieldwork` they run on the crash
+reporter fixture. `all`, as the daily run, also repeats the JavaScript
+fatal crash on iOS (`scripts/compare/js-fatal-trials.sh`) `crash_trials`
+times (60), to count how often a report is lost; a lost report there does
+not fail the run. The `jobs` input can leave parts out: `measure`,
+`crash` (the cases without the repeats) or `crash-trials` (only them).
+
+Both Fieldwork apps are large, as a real app is: each screen has
+a store of thousands of records that changes each second, animations,
+pictures and deep trees (`src/screens/Board.tsx`), and the bundle has
+some hundreds of generated modules
+(`scripts/ci/generate-fixture-modules.mjs`).
 
 The `crash-reporters` jobs of the same workflow
 (`scripts/compare/crash-reporters.sh`) run an Expo app

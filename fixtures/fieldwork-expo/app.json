@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "OodleExample",
+    "slug": "oodle-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "ios": { "bundleIdentifier": "org.reactjs.native.example.OodleExample" },
+    "android": { "package": "com.oodleexample" },
+    "plugins": [
+      [
+        "expo-datadog",
+        { "errorTracking": { "iosDsyms": false, "iosSourcemaps": false, "androidSourcemaps": false, "androidProguardMappingFiles": false } }
+      ],
+      ["@sentry/react-native/expo", { "organization": "fixture", "project": "fixture", "disableAutoUpload": true }],
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true, "enableMinifyInReleaseBuilds": true } }]
+    ]
+  }
+}

@@ -20,6 +20,7 @@ import {
   apiHost,
   collectorUrl,
   oodleConfig,
+  referenceAppHangSeconds,
   referenceConfig,
   referenceOwnServers,
   referenceProbe,
@@ -49,6 +50,17 @@ let verbosity = SdkVerbosity.WARN;
  */
 export function setReferenceDebug(on: boolean) {
   verbosity = on ? SdkVerbosity.DEBUG : SdkVerbosity.WARN;
+}
+let crashCase = false;
+
+/**
+ * Starts the reference SDK on the next initialize() as a crash case needs
+ * it: with its debug log, and with its own default for the report of a
+ * block that ends as an ANR.
+ */
+export function setReferenceCrashCase() {
+  crashCase = true;
+  verbosity = SdkVerbosity.DEBUG;
 }
 let transitions: Promise<unknown> = Promise.resolve();
 const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
@@ -89,7 +101,9 @@ export const reference: Telemetry = {
             { match: apiHost, propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT] },
           ],
           nativeCrashReportEnabled: true,
-          trackNonFatalAnrs: true,
+          ...(referenceAppHangSeconds ? { appHangThreshold: referenceAppHangSeconds } : {}),
+          // A crash case leaves the SDK's own default, as apps do.
+          ...(crashCase ? {} : { trackNonFatalAnrs: true }),
           trackFrustrations: true,
           longTaskThresholdMs: 200,
         },

@@ -21,6 +21,8 @@
 #   SKIP_CRASH=1, SKIP_PARITY=1 or SKIP_COST=1 to leave out a part, SIMULATOR (iOS), and
 #   the variables of soak.sh and cost.sh. COST_STEPS, COST_STEP_MS,
 #   COST_ROWS and COST_VITALS set the load and the measures of the cost part only.
+#   COST_ORDER sets the start order of the launches with both SDKs in the
+#   cost and endurance parts (ORDER of soak.sh).
 #   ENDURANCE_MIN (minutes) replaces the cost part with one long walk for
 #   each of PROVIDERS, read each SERIES_S seconds (default 10), and
 #   series.mjs draws CPU and memory over time. One launch each: it shows
@@ -91,7 +93,7 @@ if [ -n "${ENDURANCE_MIN:-}" ]; then
   # More steps than fit in the time, so each walk goes on until the end.
   step_ms="${COST_STEP_MS:-800}"
   for provider in ${PROVIDERS:-none oodle reference}; do
-    PROVIDER="$provider" ROUND=endurance LAUNCHES=1 TAPS=off SDK_SETTINGS=shipped ORDER=oodle-first \
+    PROVIDER="$provider" ROUND=endurance LAUNCHES=1 TAPS=off SDK_SETTINGS=shipped ORDER="${COST_ORDER:-oodle-first}" \
       LAUNCH_SECONDS=$((ENDURANCE_MIN * 60)) SERIES_S="${SERIES_S:-10}" \
       STEPS=$((ENDURANCE_MIN * 60000 * 2 / step_ms)) STEP_MS="$step_ms" ROWS="${COST_ROWS:-0}" \
       bash "$HERE/soak.sh" "$PLATFORM" "$OUT/endurance"
@@ -100,7 +102,7 @@ if [ -n "${ENDURANCE_MIN:-}" ]; then
   node "$HERE/series.mjs" --out "$OUT/endurance/series.html" "$OUT/endurance/series.ndjson"
 elif [ "${SKIP_COST:-0}" != 1 ]; then
   start_collector "$OUT/cost"
-  STEPS="${COST_STEPS:-12}" STEP_MS="${COST_STEP_MS:-800}" VITALS="${COST_VITALS:-off}" ROWS="${COST_ROWS:-0}" ORDER=alternate \
+  STEPS="${COST_STEPS:-12}" STEP_MS="${COST_STEP_MS:-800}" VITALS="${COST_VITALS:-off}" ROWS="${COST_ROWS:-0}" ORDER="${COST_ORDER:-alternate}" \
     bash "$HERE/cost.sh" "$PLATFORM" "$OUT/cost"
   stop_collector
 fi

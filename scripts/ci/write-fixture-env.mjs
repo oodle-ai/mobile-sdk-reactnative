@@ -8,7 +8,12 @@
 // reference-replay-probe.sh). With LIVE=1, both SDKs send to their own
 // servers, with no debug log, and Oodle needs OODLE_PERF_INSTANCE_ID,
 // OODLE_PERF_RUM_KEY and OODLE_PERF_ENDPOINT. Otherwise both send to the
-// mock collector.
+// mock collector. With LIVE=1 and SECOND_REPORTER_DSN, the second crash
+// reporter of the Expo fixture also sends to its own servers. FIXTURE_HOST
+// sets the host of the mock collector, for a build for a real device.
+// SECOND_REPORTER_NATIVE_CRASHES=off turns off the native crash reporting
+// of the second reporter. REFERENCE_APP_HANG is the time in seconds from
+// which the reference SDK reports an iOS app hang (default 2), or 0 for off.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -41,7 +46,14 @@ export function fixtureEnv(provider, env) {
     !live && env.REFERENCE_PROBE_APPLICATION_ID
       ? reference(env.REFERENCE_PROBE_APPLICATION_ID, env.REFERENCE_PROBE_CLIENT_TOKEN ?? '')
       : null;
-  return { provider, referenceProbe, live };
+  const second = live && env.SECOND_REPORTER_DSN ? { secondDsn: env.SECOND_REPORTER_DSN } : {};
+  // A real device reaches the mock collector through `adb reverse`, as localhost.
+  const host = env.FIXTURE_HOST ? { host: env.FIXTURE_HOST } : {};
+  const native = env.SECOND_REPORTER_NATIVE_CRASHES === 'off' ? { secondNativeCrashes: false } : {};
+  const text = env.REFERENCE_APP_HANG?.trim();
+  if (text && !(Number(text) >= 0)) throw new Error(`REFERENCE_APP_HANG must be a number of seconds, not "${text}"`);
+  const hang = text ? { referenceAppHang: Number(text) || null } : {};
+  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang };
 }
 
 // realpath: Node gives import.meta.url with symlinks resolved.

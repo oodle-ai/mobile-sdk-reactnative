@@ -22,14 +22,18 @@
 # Usage: crash-reporters.sh android|ios <apk or .app> <output dir>
 # Environment: KINDS and ORDERS (space-separated; an order is SDK names with
 #   commas), GAP (ms between SDK starts: 1500 or 0), SIMULATOR (iOS,
-#   default booted), MAX_RETRIES (default 5).
+#   default booted), MAX_RETRIES (default 5), CRASH_APP_ID and
+#   CRASH_APP_PROCESS (the app, when it is not the crash reporter fixture),
+#   AFTER_SECONDS (how long the start after a crash runs, to send it;
+#   default 25).
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
 OUT="$(mkdir -p "${3:?output dir}" && cd "$3" && pwd)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-PKG=ai.oodle.crashers
+PKG="${CRASH_APP_ID:-ai.oodle.crashers}"
+PROCESS="${CRASH_APP_PROCESS:-Crashers}"
 SIM="${SIMULATOR:-booted}"
 ORDERS="${ORDERS:-second,reference,oodle second,oodle,reference reference,second,oodle reference,oodle,second oodle,second,reference oodle,reference,second second,reference reference,second oodle reference second}"
 if [ "$PLATFORM" = android ]; then
@@ -79,7 +83,7 @@ save_device_log() {
     adb logcat -d > "$1" 2>&1 || true
   else
     xcrun simctl spawn "$SIM" log show --style compact --info --start "$2" \
-      --predicate "process == \"Crashers\"" > "$1" 2>&1 || true
+      --predicate "process == \"$PROCESS\"" > "$1" 2>&1 || true
   fi
 }
 
@@ -160,7 +164,7 @@ run_case() {
   stop_app
   set_scenario after "$order" none 0
   start_app
-  sleep 25
+  sleep "${AFTER_SECONDS:-25}"
   stop_app
   stop_collector
   save_device_log "$dir/device.log" "$since"
