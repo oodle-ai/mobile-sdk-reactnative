@@ -20,6 +20,8 @@ export type Scenario = {
   vitals?: boolean;
   /** Extra list rows on each screen, to make it heavy (src/screens/Rows.tsx). */
   rows?: number;
+  /** True shows nothing that moves, so CI can read where the tabs are (soak.sh). */
+  still?: boolean;
   /** True starts the reference SDK with its debug log, to find why it sends nothing. */
   debug?: boolean;
   /** The upload and log settings of both SDKs (config.ts). Default `ci`. */
@@ -90,6 +92,7 @@ export async function fetchScenario(): Promise<Scenario> {
       stepMs: int(body.stepMs, NO_SCENARIO.stepMs),
       vitals: body.vitals === true,
       rows: int(body.rows, 0),
+      still: body.still === true,
       debug: body.debug === true,
       settings: body.settings === 'shipped' ? 'shipped' : 'ci',
       fetch: body.fetch === 'native' ? 'native' : 'xhr',
