@@ -167,7 +167,7 @@ jobs:
     needs: sdk
     if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
+    timeout-minutes: ${{ inputs.live == 'on' && 300 || 210 }}
     strategy:
       fail-fast: false
       matrix:
