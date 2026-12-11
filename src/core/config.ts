@@ -44,7 +44,10 @@ export interface SessionReplayConfig {
    * lower level here). It also keeps text out of tap action names.
    */
   textAndInputPrivacy?: TextAndInputPrivacy;
-  /** Images are recorded as placeholders. Default `'mask-all'`. */
+  /**
+   * Images and `react-native-svg` drawings are recorded as placeholders.
+   * Default `'mask-all'`.
+   */
   imagePrivacy?: ImagePrivacy;
   /** Default `'show'`. */
   touchPrivacy?: TouchPrivacy;

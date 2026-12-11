@@ -1,5 +1,6 @@
 package ai.oodle.rum
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -74,7 +75,14 @@ object WireframeCapture {
     }
 
   /** A view still to visit, with what its parents give it. */
-  private class Item(val view: View, val clip: RectF, val alpha: Float, val privacy: String?)
+  private class Item(
+    val view: View,
+    val clip: RectF,
+    val alpha: Float,
+    val privacy: String?,
+    /** Values of inputs are masked (a privacy view of another SDK). */
+    val maskInputs: Boolean = false,
+  )
 
   private class Walk(
     val density: Float,
@@ -249,6 +257,19 @@ object WireframeCapture {
     if (!visible.intersect(item.clip)) return
 
     var pv = item.privacy
+    var maskInputs = item.maskInputs
+    // What another SDK's privacy view hides from that SDK is hidden here
+    // too. An OodlePrivacy view below it can show it again.
+    val other = otherPrivacy(view)
+    if (other != null) {
+      if (other.hidden) {
+        w.nodes.put(box(view, "h", rect, visible, w, alpha))
+        return
+      }
+      if (other.mask) pv = "mask"
+      if (other.maskInputs) maskInputs = true
+      if (other.mask || other.hideTouch) addMask(w, visible)
+    }
     val nativeId = nativeId(view)
     if (nativeId != null && nativeId.startsWith(PRIVACY_PREFIX)) {
       when (nativeId.substring(PRIVACY_PREFIX.length)) {
@@ -258,28 +279,82 @@ object WireframeCapture {
         }
         "mask" -> {
           pv = "mask"
-          val d = w.density
-          w.masks.put(
-            JSONArray()
-              .put(round(visible.left / d))
-              .put(round(visible.top / d))
-              .put(round(visible.width() / d))
-              .put(round(visible.height() / d)),
-          )
+          addMask(w, visible)
         }
-        "allow" -> pv = "allow"
+        "allow" -> {
+          pv = "allow"
+          maskInputs = false
+        }
       }
     }
 
-    describe(view, rect, visible, w, alpha, pv)?.let { w.nodes.put(it) }
+    describe(view, rect, visible, w, alpha, pv)?.let {
+      if (maskInputs && it.optString("k") == "in") it.put("mi", true)
+      w.nodes.put(it)
+    }
 
     if (view is ViewGroup && !isLeaf(view)) {
       val childClip = if (clipsChildren(view)) visible else item.clip
       for (i in view.childCount - 1 downTo 0) {
         val child = view.getChildAt(i) ?: continue
-        w.stack.addLast(Item(child, childClip, alpha, pv))
+        w.stack.addLast(Item(child, childClip, alpha, pv, maskInputs))
       }
     }
+  }
+
+  private fun addMask(w: Walk, visible: RectF) {
+    val d = w.density
+    w.masks.put(
+      JSONArray()
+        .put(round(visible.left / d))
+        .put(round(visible.top / d))
+        .put(round(visible.width() / d))
+        .put(round(visible.height() / d)),
+    )
+  }
+
+  /** What the privacy view of another SDK asks for. */
+  private class OtherPrivacy(
+    val hidden: Boolean = false,
+    val mask: Boolean = false,
+    val maskInputs: Boolean = false,
+    val hideTouch: Boolean = false,
+  )
+
+  private val maskedByOther = OtherPrivacy(mask = true)
+
+  /**
+   * The view tags that the reference SDK reads its privacy settings from:
+   * hidden, text and inputs, touches. 0 when the app does not have it.
+   */
+  private var otherTags: IntArray? = null
+
+  @SuppressLint("DiscouragedApi") // by name: this SDK does not link theirs
+  private fun otherTags(view: View): IntArray =
+    otherTags ?: intArrayOf(
+      view.resources.getIdentifier("datadog_hidden", "id", view.context.packageName),
+      view.resources.getIdentifier("datadog_text_and_input_privacy", "id", view.context.packageName),
+      view.resources.getIdentifier("datadog_touch_privacy", "id", view.context.packageName),
+    ).also { otherTags = it }
+
+  /**
+   * Reads the privacy settings of the other SDKs that an app can run next
+   * to this one, or null when the view has none. A view that shows content
+   * there shows nothing more here.
+   */
+  private fun otherPrivacy(view: View): OtherPrivacy? {
+    if (info(view).otherMask) return maskedByOther
+    val tags = otherTags(view)
+    val hidden = tags[0] != 0 && view.getTag(tags[0]) == true
+    val text = if (tags[1] != 0) view.getTag(tags[1]) as? String else null
+    val touch = if (tags[2] != 0) view.getTag(tags[2]) as? String else null
+    if (!hidden && text == null && touch == null) return null
+    return OtherPrivacy(
+      hidden = hidden,
+      mask = text.equals("MASK_ALL", ignoreCase = true),
+      maskInputs = text.equals("MASK_ALL_INPUTS", ignoreCase = true),
+      hideTouch = touch.equals("HIDE", ignoreCase = true),
+    )
   }
 
   /**
@@ -291,6 +366,8 @@ object WireframeCapture {
     val name: String = cls.name
     /** A react-native-svg drawing (see isVector). */
     val vector = name == "com.horcrux.svg.SvgView"
+    /** The mask view of the second crash reporter. */
+    val otherMask = name == "io.sentry.react.replay.RNSentryReplayMask"
     val scroll = name.contains("ScrollView")
     val preparedText = cls.simpleName == "PreparedLayoutTextView"
     val switch = name.contains("Switch", ignoreCase = true)
@@ -578,9 +655,10 @@ object WireframeCapture {
   /**
    * A drawing as a PNG, at most twice its size in dp: a react-native-svg
    * drawing, or a glyph of an icon font (@expo/vector-icons and the like),
-   * which the replay could not draw without the font. Drawings and icons
-   * are the app's own graphics, not user content, so they are recorded as
-   * they are; a mask or a hidden tag over them still applies.
+   * which the replay could not draw without the font. A drawing can show
+   * the user's data (a chart, a code, a signature), so it is a placeholder
+   * unless the app allows it (OodlePrivacy allow). An icon is the app's own
+   * graphic: it is recorded unless it is masked.
    *
    * content names what the view draws, when it is known (an icon's glyph
    * and color): the picture is then drawn again only when that changes.
@@ -601,7 +679,8 @@ object WireframeCapture {
     content: String? = null,
   ): JSONObject {
     val n = box(view, "v", rect, visible, w, alpha)
-    if (pv == "mask") return n
+    // content names an icon; a drawing has none.
+    if (pv == "mask" || (content == null && pv != "allow")) return n
     val wDp = view.width / w.density
     val hDp = view.height / w.density
     if (wDp > VECTOR_MAX_DP || hDp > VECTOR_MAX_DP) return n

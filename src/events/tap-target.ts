@@ -27,8 +27,9 @@ export interface TapTarget {
   /** Component path above the target, outermost first. */
   path: string;
   /**
-   * True when the target is inside a hidden or masked OodlePrivacy view.
-   * The label is then empty, and the tap position must not be sent.
+   * True when the tap position must not be sent: the target is inside a
+   * hidden or masked view (the label is then empty), or a view of another
+   * SDK that hides touches.
    */
   private: boolean;
 }
@@ -155,19 +156,46 @@ function handlerOwner(from: FiberLike): FiberLike {
 }
 
 /**
- * The level of the nearest OodlePrivacy view above a fiber, or null.
- * The nearest one wins, as in the native walkers.
+ * Prop that names a tap for the other SDKs that an app can run next to
+ * this one, in the order that they are read. The Oodle prop wins.
  */
-export function privacyLevelOf(start: FiberLike | null | undefined): PrivacyLevel | null {
+const OTHER_NAME_PROPS = ['dd-action-name', 'sentry-label'];
+
+function oodleLevel(f: FiberLike): PrivacyLevel | null {
+  const id = props(f).nativeID;
+  if (typeof id !== 'string' || !id.startsWith(PRIVACY_NATIVE_ID_PREFIX)) return null;
+  const level = id.slice(PRIVACY_NATIVE_ID_PREFIX.length);
+  return level === 'hidden' || level === 'mask' || level === 'allow' ? level : null;
+}
+
+/** What the privacy view of another SDK asks for, from its host view. */
+function otherLevel(f: FiberLike): 'hidden' | 'mask' | 'no-touch' | null {
+  if (f.type === 'RNSentryReplayMask') return 'mask';
+  if (f.type !== 'DdPrivacyView') return null;
+  const p = props(f);
+  if (p.hide === true) return 'hidden';
+  if (p.textAndInputPrivacy === 'MASK_ALL') return 'mask';
+  return p.touchPrivacy === 'HIDE' ? 'no-touch' : null;
+}
+
+/**
+ * The privacy of a fiber, as the native walkers apply it: a hidden view
+ * above it hides it; else the nearest OodlePrivacy view wins, and a view
+ * of another SDK below that one adds its masking.
+ */
+export function privacyOf(start: FiberLike | null | undefined): { level: PrivacyLevel | null; hideTouch: boolean } {
+  let level: PrivacyLevel | null = null;
+  let hideTouch = false;
   let f = start;
   for (let i = 0; f && i < MAX_PRIVACY_DEPTH; i++, f = f.return) {
-    const id = props(f).nativeID;
-    if (typeof id === 'string' && id.startsWith(PRIVACY_NATIVE_ID_PREFIX)) {
-      const level = id.slice(PRIVACY_NATIVE_ID_PREFIX.length);
-      if (level === 'hidden' || level === 'mask' || level === 'allow') return level;
-    }
+    const own = oodleLevel(f);
+    const other = otherLevel(f);
+    if (own === 'hidden' || other === 'hidden') return { level: 'hidden', hideTouch: true };
+    if (level) continue;
+    if (other === 'mask' || other === 'no-touch') hideTouch = true;
+    level = own ?? (other === 'mask' ? 'mask' : null);
   }
-  return null;
+  return { level, hideTouch };
 }
 
 function stringProp(p: Record<string, unknown>, key: string): string {
@@ -208,6 +236,7 @@ export function resolveTapTarget(
   if (!start) return null;
   let pressable: FiberLike | null = null;
   let explicitName = '';
+  const otherNames: string[] = [];
   let a11yLabel = '';
   const names: string[] = [];
   // Levels walked above the button. The name attribute may sit on a
@@ -217,6 +246,9 @@ export function resolveTapTarget(
   for (let depth = 0; f && depth < MAX_DEPTH; depth++, f = f.return) {
     const p = props(f);
     if (!explicitName) explicitName = stringProp(p, opts.actionNameAttribute);
+    OTHER_NAME_PROPS.forEach((key, n) => {
+      if (!otherNames[n]) otherNames[n] = stringProp(p, key);
+    });
     if (!pressable && opts.useAccessibilityLabel && !a11yLabel) {
       a11yLabel = stringProp(p, 'accessibilityLabel') || stringProp(p, 'aria-label');
     }
@@ -242,14 +274,16 @@ export function resolveTapTarget(
   }
   // A tap on something that does not respond to taps is not an action.
   if (!pressable && !explicitName) return null;
-  const level = privacyLevelOf(target);
+  // A name that another SDK reads does not make a tap of its own.
+  const givenName = explicitName || otherNames.find(Boolean) || '';
+  const { level, hideTouch } = privacyOf(target);
   const isPrivate = level === 'hidden' || level === 'mask';
   // Text the replay masks is not sent in the action name either. The
   // action name attribute is set by the app developer, so it is kept.
   const masked = isPrivate || (opts.maskText === true && level !== 'allow');
   const tp = props(target);
   const label = clipLabel(
-    explicitName ||
+    givenName ||
       (masked
         ? ''
         : a11yLabel ||
@@ -258,11 +292,11 @@ export function resolveTapTarget(
           collectText(target)),
   );
   return {
-    name: explicitName ? explicitName : label ? `${component} ("${label}")` : component,
+    name: givenName ? givenName : label ? `${component} ("${label}")` : component,
     component,
     label,
     path: names.slice().reverse().join(' > '),
-    private: isPrivate,
+    private: isPrivate || hideTouch,
   };
 }
 
