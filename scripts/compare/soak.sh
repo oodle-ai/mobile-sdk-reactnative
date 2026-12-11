@@ -172,6 +172,17 @@ walks_done() {
 }
 
 echo "--- soak $PREFIX: $LAUNCHES launches of ${LAUNCH_SECONDS}s on $PLATFORM"
+# Android finds the tabs with uiautomator, which fails while the screen
+# moves, and the app's screens move all the time. So the positions are read
+# once, in a start of the app with nothing that moves. The tabs stay there.
+if [ "$TAPS" = on ] && [ "$PLATFORM" = android ] && [ ! -s "$TAP_POSITIONS" ]; then
+  kill_app
+  curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d '{"name":"still","provider":"none","still":true}' > /dev/null
+  start_app
+  sleep 8
+  tap_label Home || echo "The tabs were not found: the taps of this run will be missed."
+  kill_app
+fi
 clear_app_data
 for i in $(seq 1 "$LAUNCHES"); do
   name="soak-$PREFIX-$i"

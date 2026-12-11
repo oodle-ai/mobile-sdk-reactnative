@@ -26,7 +26,9 @@ export function Home({ onOpenOrders }: { onOpenOrders: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 12 },
+  // As tall as its content or more, so the large part below does not cover
+  // the button in the middle of the screen, which CI taps.
+  screen: { flexGrow: 1, padding: 16, gap: 12 },
   title: { fontSize: 24, fontWeight: '700', color: '#111' },
   sub: { fontSize: 15, color: '#555' },
   big: { flex: 1, minHeight: 280, borderRadius: 16, backgroundColor: '#1f6feb', alignItems: 'center', justifyContent: 'center' },

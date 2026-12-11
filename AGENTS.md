@@ -344,7 +344,9 @@ and replay, so one build serves every run.
   gives the kind of each launch that differs.
   CI taps two tabs in each launch with a real touch (`tap_label` in
   `scripts/ci/device.sh`: `adb shell input tap` on Android, AXe on iOS,
-  where simctl has no tap) and records the taps, so `taps` checks
+  where simctl has no tap; Android reads the tab positions once, in a
+  start with the scenario's `still`, because its UI dump fails while the
+  screen moves) and records the taps, so `taps` checks
   Oodle's taps and their labels against them. The reference SDK finds
   taps through its Babel plugin, which `create-fixture.sh` adds to the
   fixture (without it, it reported none); `taps (reference)` gives its

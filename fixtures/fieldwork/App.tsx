@@ -91,7 +91,7 @@ export default function App() {
           {tab === 'Comms' && <Comms />}
           {tab === 'More' && <More />}
           {/* A new board on each tab, so a screen change renders all of it. */}
-          <Board key={tab} />
+          {scenario.still ? null : <Board key={tab} />}
           {/* A new list on each tab, so a screen change renders all of it. */}
           {scenario.rows ? <Rows key={tab} count={scenario.rows} /> : null}
         </View>
