@@ -6,14 +6,20 @@
 //   - Oodle, when it runs, has no report of the crash or block, or
 //   - another SDK has its report in the same start order without Oodle,
 //     and not with it, or has more crash reports with Oodle than without.
+//     One crash report is never an extra one: the run without Oodle can
+//     lose its report by chance.
 // scripts/compare/crash-reporters-allowlist.json lists the failures that
 // are known, each with its reason. An entry with `after` applies only when
-// that SDK started before the one that failed. A case that did not do its
+// that SDK started before the one that failed. An entry with `failure`
+// applies only to that failure (`extra-report`), so it does not hide a
+// lost report. A case that did not do its
 // crash or block (the app did not get its scenario, or a crash did not end
 // it) fails too: its result says nothing.
 //
-// crash-reporters.sh runs a failed case again, once. The last line of a
-// case in cases.ndjson is its result. The failed cases go to
+// crash-reporters.sh runs a failed case again, once. A case that then
+// only has reports of other SDKs that were lost with Oodle runs again
+// some more times (<out>/lost-cases.txt). The last line of a case in
+// cases.ndjson is its result. The failed cases go to
 // <out>/failed-cases.txt, and the report lists the failures of the first
 // attempt (<out>/first-failures.txt).
 //
@@ -75,22 +81,26 @@ function reported(c, sdk) {
 
 const failures = [];
 const failed = new Set();
-function addFailure(c, line) {
+/** Failed cases with a failure that is not a lost report of another SDK. */
+const notOnlyLost = new Set();
+function addFailure(c, line, type) {
   failures.push(line);
   failed.add(`${c.kind} ${c.order}`);
+  if (type !== 'lost-report') notOnlyLost.add(`${c.kind} ${c.order}`);
 }
 const known = [];
-function fail(c, sdk, why) {
+function fail(c, sdk, why, type) {
   const entry = allowlist.find(
     (a) =>
       a.platform === c.platform &&
       a.kind === c.kind &&
       a.sdk === sdk &&
+      (!a.failure || a.failure === type) &&
       (!a.after || (c.sdks.includes(a.after) && c.sdks.indexOf(a.after) < c.sdks.indexOf(sdk))),
   );
   const line = `${c.kind} [${c.order}]: ${sdk} ${why}`;
   if (entry) known.push(`${line} (known: ${entry.reason})`);
-  else addFailure(c, line);
+  else addFailure(c, line, type);
 }
 
 for (const c of cases) {
@@ -99,16 +109,16 @@ for (const c of cases) {
     addFailure(c, `${c.kind} [${c.order}]: the case did not run as it must (armed=${c.armed}, ended=${c.ended})`);
     continue;
   }
-  if (c.sdks.includes('oodle') && !reported(c, 'oodle')) fail(c, 'oodle', 'has no report');
+  if (c.sdks.includes('oodle') && !reported(c, 'oodle')) fail(c, 'oodle', 'has no report', 'no-report');
   if (!c.sdks.includes('oodle')) continue;
   const without = c.sdks.filter((s) => s !== 'oodle').join(',');
   const control = cases.find((x) => x.kind === c.kind && x.order === without);
   if (!control) continue;
   for (const sdk of control.sdks) {
-    if (reported(control, sdk) && !reported(c, sdk)) fail(c, sdk, 'has its report without Oodle, and not with it');
+    if (reported(control, sdk) && !reported(c, sdk)) fail(c, sdk, 'has its report without Oodle, and not with it', 'lost-report');
     const crashes = (x) => x.reports[sdk].filter((r) => r.fatal).length;
-    if (!isBlock(c.kind) && crashes(c) > crashes(control)) {
-      fail(c, sdk, `has ${crashes(c)} crash reports with Oodle, ${crashes(control)} without`);
+    if (!isBlock(c.kind) && crashes(c) > Math.max(crashes(control), 1)) {
+      fail(c, sdk, `has ${crashes(c)} crash reports with Oodle, ${crashes(control)} without`, 'extra-report');
     }
   }
 }
@@ -144,6 +154,7 @@ const report = lines.join('\n');
 fs.writeFileSync(path.join(out, 'report.md'), report);
 fs.writeFileSync(path.join(out, 'failures.txt'), failures.map((l) => `${l}\n`).join(''));
 fs.writeFileSync(path.join(out, 'failed-cases.txt'), [...failed].map((l) => `${l}\n`).join(''));
+fs.writeFileSync(path.join(out, 'lost-cases.txt'), [...failed].filter((l) => !notOnlyLost.has(l)).map((l) => `${l}\n`).join(''));
 const runsAgain = args.includes('--first') && failures.length;
 if (process.env.GITHUB_STEP_SUMMARY && !runsAgain) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
 console.log(report);

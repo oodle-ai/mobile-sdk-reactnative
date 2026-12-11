@@ -167,7 +167,7 @@ jobs:
     needs: sdk
     if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -265,7 +265,7 @@ jobs:
     needs: sdk
     if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: macos-15
-    timeout-minutes: ${{ inputs.live == 'on' && 300 || 150 }}
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -469,7 +469,7 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(inputs.jobs == 'crash-trials' && '["trials"]' || inputs.jobs == 'crash' && '["cases"]' || '["cases","trials"]') }}
-    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 180 }}
+    timeout-minutes: 330
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:

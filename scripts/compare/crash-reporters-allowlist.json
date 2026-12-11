@@ -19,5 +19,13 @@
     "sdk": "reference",
     "after": "oodle",
     "reason": "The reference SDK also reports the abort() that ends a JS fatal when a JS error handler of another SDK was there before its own. It does the same after the second reporter, with no Oodle."
+  },
+  {
+    "platform": "ios",
+    "kind": "js",
+    "sdk": "reference",
+    "after": "second",
+    "failure": "extra-report",
+    "reason": "The reference SDK also reports the abort() that ends a JS fatal when a JS error handler of another SDK was there before its own. It does the same after the second reporter, with no Oodle."
   }
 ]

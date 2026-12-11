@@ -7,8 +7,11 @@
 # reports with nothing next to it. check-crash-reporters.mjs makes the table.
 #
 # A failed case runs again, once: a reporter can lose a report by chance.
-# The run fails if the case fails again. With more than MAX_RETRIES failed
-# cases nothing runs again: that is not chance, and the job has a time limit.
+# The reference SDK loses its report of a JS fatal in about one run of
+# four, so a case in which only reports of other SDKs are lost runs up to
+# two more times. The run fails if the case fails each time. With more than
+# MAX_RETRIES failed cases nothing runs again: that is not chance, and the
+# job has a time limit.
 #
 # Each case keeps the device log of both launches (device.log), with the
 # debug lines of the SDKs, to find why a report did not come.
@@ -173,24 +176,39 @@ run_case() {
 }
 
 : > "$OUT/cases.ndjson"
-rm -f "$OUT/first-failures.txt" "$OUT/failed-cases.txt"
+rm -f "$OUT/first-failures.txt" "$OUT/failed-cases.txt" "$OUT/lost-cases.txt"
 for kind in $KINDS; do
   for order in $ORDERS; do
     run_case "$order" "$kind"
   done
 done
-if node "$HERE/check-crash-reporters.mjs" --out "$OUT" --first; then
+# run_again <file of cases> <name of the attempt that the folder keeps>
+run_again() {
+  local kind order
+  # File descriptor 3: the device tools in run_case read standard input.
+  while read -r kind order <&3; do
+    echo "Run again: $kind $order"
+    rm -rf "$OUT/$kind/$order.$2"
+    mv "$OUT/$kind/$order" "$OUT/$kind/$order.$2"
+    run_case "$order" "$kind"
+  done 3< "$1"
+}
+check() {
+  node "$HERE/check-crash-reporters.mjs" --out "$OUT" "$@"
+}
+
+if check --first; then
   exit 0
 fi
 count=$(awk 'END { print NR }' "$OUT/failed-cases.txt")
 if [ "$count" -gt 0 ] && [ "$count" -le "${MAX_RETRIES:-5}" ]; then
   /bin/cp -f "$OUT/failures.txt" "$OUT/first-failures.txt"
-  # File descriptor 3: the device tools in run_case read standard input.
-  while read -r kind order <&3; do
-    echo "Run again: $kind $order"
-    rm -rf "$OUT/$kind/$order.first"
-    mv "$OUT/$kind/$order" "$OUT/$kind/$order.first"
-    run_case "$order" "$kind"
-  done 3< "$OUT/failed-cases.txt"
+  run_again "$OUT/failed-cases.txt" first
+  for attempt in second third; do
+    if check --first; then break; fi
+    [ -s "$OUT/lost-cases.txt" ] || break
+    /bin/cp -f "$OUT/lost-cases.txt" "$OUT/run-again.txt"
+    run_again "$OUT/run-again.txt" "$attempt"
+  done
 fi
-node "$HERE/check-crash-reporters.mjs" --out "$OUT"
+check

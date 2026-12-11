@@ -446,7 +446,11 @@ then puts back the signal handlers that it found when it started, so on
 iOS Oodle gets a native crash only when it starts before that reporter.
 `crash-reporters-allowlist.json` lists the known failures. A failed case
 runs again once, and the report names it: a reporter can lose a report by
-chance. A case that failed once needs a look if it comes back. Each case
+chance. A case in which only another SDK's report is lost with Oodle runs
+up to two more times: the reference SDK loses its JS crash report often,
+also without Oodle. A case that failed once needs a look if it comes back.
+One crash report is never counted as an extra one, as the run without
+Oodle can be the one that lost its report. Each case
 keeps the device log of its two launches.
 
 The `Replay probe` workflow (`scripts/ci/reference-replay-probe.sh`, each
