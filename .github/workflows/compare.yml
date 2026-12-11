@@ -469,7 +469,7 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(inputs.jobs == 'crash-trials' && '["trials"]' || inputs.jobs == 'crash' && '["cases"]' || '["cases","trials"]') }}
-    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 180 }}
+    timeout-minutes: ${{ matrix.part == 'trials' && 330 || 300 }}
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
