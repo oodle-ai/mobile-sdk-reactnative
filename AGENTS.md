@@ -249,6 +249,14 @@ diff changes. rrweb-snapshot is pinned to the version the frontend uses.
   has no text label and, in a private area, no position. `mask-all` is the
   default also with replay off, so it applies only while replay is on
   (`masksTapText`); otherwise every tap was a bare `Pressable`.
+- A `react-native-svg` drawing is a placeholder unless an OodlePrivacy
+  view allows it: it can show the user's data (a chart, a code, a
+  signature). An icon of a font is recorded.
+- The privacy views of the reference SDK and of the second crash reporter
+  add their masking to a replay, and never show more (`otherPrivacy` in
+  the walkers, `privacyOf` for taps). They are found without a link to
+  those SDKs: by class name, view tag or method name. A new version of
+  one of them can change these names.
 - rrweb builds an added node without its `childNodes`: a mutation adds
   each child (text, picture) on its own.
 - The picture of a drawing is a child element, so a move does not send it

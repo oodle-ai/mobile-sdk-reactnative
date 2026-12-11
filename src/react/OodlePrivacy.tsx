@@ -7,8 +7,8 @@ export interface OodlePrivacyProps extends ViewProps {
   /**
    * `hidden`: the subtree is replaced by an empty box in replays.
    * `mask`: all text and input values in the subtree are masked.
-   * `allow`: text and input values are shown, except sensitive inputs
-   * such as passwords.
+   * `allow`: text, input values and `react-native-svg` drawings are
+   * shown, except sensitive inputs such as passwords.
    */
   level: PrivacyLevel;
 }

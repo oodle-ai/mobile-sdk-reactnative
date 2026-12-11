@@ -56,6 +56,8 @@ export interface Wireframe {
   pv?: 'mask' | 'allow';
   /** Password, email, phone and similar inputs. */
   sen?: boolean;
+  /** An input under a privacy view of another SDK that masks input values. */
+  mi?: boolean;
 }
 
 export interface WireframeSnapshot {
@@ -208,6 +210,7 @@ export function visibleText(w: Wireframe, privacy: PrivacyOptions): string | nul
       // A sensitive field is masked at every level, allow included.
       const masked =
         w.sen === true ||
+        w.mi === true ||
         w.pv === 'mask' ||
         (level !== 'mask-sensitive-inputs' && w.pv !== 'allow');
       return masked ? '***' : value;

@@ -82,6 +82,8 @@ final class WireframeWalker {
     let clip: CGRect
     let alpha: CGFloat
     let privacy: String?
+    /// Values of inputs are masked (a privacy view of another SDK).
+    let maskInputs: Bool
   }
 
   private let maxNodes: Int
@@ -118,7 +120,7 @@ final class WireframeWalker {
       guard let main = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return true }
       screen = main.bounds
       for window in windows.reversed() {
-        stack.append(Item(view: window, window: window, clip: screen, alpha: 1, privacy: nil))
+        stack.append(Item(view: window, window: window, clip: screen, alpha: 1, privacy: nil, maskInputs: false))
       }
     }
     while let item = stack.popLast() {
@@ -170,6 +172,17 @@ final class WireframeWalker {
     if visible.isNull || visible.isEmpty { return }
 
     var pv = item.privacy
+    var maskInputs = item.maskInputs
+    // What another SDK's privacy view hides from that SDK is hidden here
+    // too. An OodlePrivacy view below it can show it again.
+    let other = otherPrivacy(view)
+    if other.hidden {
+      nodes.append(box(view, kind: "h", rect: rect, visible: visible, alpha: alpha))
+      return
+    }
+    if other.mask { pv = "mask" }
+    if other.maskInputs { maskInputs = true }
+    if other.mask || other.hideTouch { addMask(visible) }
     if let id = nativeId(view), id.hasPrefix(Self.privacyPrefix) {
       switch String(id.dropFirst(Self.privacyPrefix.count)) {
       case "hidden":
@@ -177,22 +190,22 @@ final class WireframeWalker {
         return
       case "mask":
         pv = "mask"
-        masks.append([
-          round(Double(visible.minX)), round(Double(visible.minY)),
-          round(Double(visible.width)), round(Double(visible.height)),
-        ])
-      case "allow": pv = "allow"
+        addMask(visible)
+      case "allow":
+        pv = "allow"
+        maskInputs = false
       default: break
       }
     }
 
-    if let node = describe(view, rect: rect, visible: visible, alpha: alpha, privacy: pv) {
+    if var node = describe(view, rect: rect, visible: visible, alpha: alpha, privacy: pv) {
+      if maskInputs && node["k"] as? String == "in" { node["mi"] = true }
       nodes.append(node)
     }
     if isLeaf(view) { return }
     let childClip = (view.clipsToBounds || view is UIScrollView) ? visible : item.clip
     for child in view.subviews.reversed() {
-      stack.append(Item(view: child, window: window, clip: childClip, alpha: alpha, privacy: pv))
+      stack.append(Item(view: child, window: window, clip: childClip, alpha: alpha, privacy: pv, maskInputs: maskInputs))
     }
   }
 
@@ -215,6 +228,56 @@ final class WireframeWalker {
     let units = Array(text.utf16)
     if units.isEmpty || units.count > 4 { return false }
     return units.allSatisfy { (0xE000...0xF8FF).contains($0) || UTF16.isLeadSurrogate($0) || UTF16.isTrailSurrogate($0) }
+  }
+
+  private func addMask(_ visible: CGRect) {
+    masks.append([
+      round(Double(visible.minX)), round(Double(visible.minY)),
+      round(Double(visible.width)), round(Double(visible.height)),
+    ])
+  }
+
+  /// What the privacy view of another SDK asks for.
+  private struct OtherPrivacy {
+    var hidden = false
+    var mask = false
+    var maskInputs = false
+    var hideTouch = false
+  }
+
+  /// Reads the privacy views of the other SDKs that an app can run next
+  /// to this one. Their classes are found by name: this SDK does not link
+  /// them. A view that shows content there shows nothing more here.
+  private func otherPrivacy(_ view: UIView) -> OtherPrivacy {
+    var out = OtherPrivacy()
+    let name = NSStringFromClass(type(of: view))
+    if name == "RNSentryReplayMask" {
+      out.mask = true
+      return out
+    }
+    if name != "DdPrivacyViewFabric" && name != "DdPrivacyView" { return out }
+    // The settings are not properties of the view. Its SDK keeps them in
+    // an object that a method on each view gives. When that cannot be
+    // read (another version), the view is masked.
+    guard let settings = object(view, "ddSessionReplayPrivacyOverrides") as? NSObject else {
+      out.mask = true
+      return out
+    }
+    out.hidden = (object(settings, "hide") as? NSNumber)?.boolValue == true
+    // 1 mask sensitive inputs, 2 mask all inputs, 3 mask all; 0 not set.
+    let text = (object(settings, "textAndInputPrivacy") as? NSNumber)?.intValue
+    out.mask = text == 3
+    out.maskInputs = text == 2
+    // 1 show, 2 hide.
+    out.hideTouch = (object(settings, "touchPrivacy") as? NSNumber)?.intValue == 2
+    return out
+  }
+
+  /// A value by key, or nil when the object has no such getter. A missing
+  /// key would raise an exception that Swift cannot catch.
+  private func object(_ target: NSObject, _ key: String) -> Any? {
+    guard target.responds(to: NSSelectorFromString(key)) else { return nil }
+    return target.value(forKey: key)
   }
 
   /// React Native keeps the `nativeID` prop as `nativeId` (Fabric) or
@@ -430,7 +493,10 @@ final class WireframeWalker {
     _ view: UIView, rect: CGRect, visible: CGRect, alpha: CGFloat, privacy: String?, content: String?
   ) -> [String: Any] {
     var n = box(view, kind: "v", rect: rect, visible: visible, alpha: alpha)
-    if privacy == "mask" { return n }
+    // A drawing (no content name) can show the user's data: a chart, a
+    // code, a signature. It is a placeholder unless the app allows it.
+    // An icon of a font is the app's own graphic.
+    if privacy == "mask" || (content == nil && privacy != "allow") { return n }
     let size = view.bounds.size
     if size.width > Self.pictureMaxPoints || size.height > Self.pictureMaxPoints { return n }
     let key = "\(finiteInt(size.width.rounded()))x\(finiteInt(size.height.rounded()))|\(content ?? "")"

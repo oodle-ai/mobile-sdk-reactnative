@@ -171,6 +171,65 @@ describe('resolveTapTarget privacy', () => {
     expect(allowed.label).toBe('John Smith, balance $4,210');
   });
 
+  function rowUnder(...outer: Array<{ type: string; memoizedProps: Record<string, unknown> }>) {
+    const textLeaf: FiberLike = { tag: 6, memoizedProps: 'John Smith' };
+    const nodes = chain(
+      ...outer,
+      ...pressable({ onPress: noop }),
+      { type: 'RCTText', memoizedProps: {} },
+      textLeaf,
+    );
+    return nodes[nodes.length - 2];
+  }
+  const view = (type: string, memoizedProps: Record<string, unknown> = {}) => ({ type, memoizedProps });
+  const oodle = (level: string) => view('RCTView', { nativeID: `oodle-privacy-${level}` });
+
+  it('masks a tap inside a view that another SDK hides or masks', () => {
+    for (const marker of [
+      view('RNSentryReplayMask'),
+      view('DdPrivacyView', { hide: true }),
+      view('DdPrivacyView', { textAndInputPrivacy: 'MASK_ALL' }),
+    ]) {
+      const t = resolveTapTarget(rowUnder(marker), opts)!;
+      expect(t.label).toBe('');
+      expect(t.private).toBe(true);
+    }
+  });
+
+  it('sends no position, but the label, where another SDK hides touches', () => {
+    const t = resolveTapTarget(rowUnder(view('DdPrivacyView', { touchPrivacy: 'HIDE' })), opts)!;
+    expect(t.label).toBe('John Smith');
+    expect(t.private).toBe(true);
+  });
+
+  it('shows nothing more for a view that another SDK shows', () => {
+    const marker = view('DdPrivacyView', { textAndInputPrivacy: 'MASK_SENSITIVE_INPUTS' });
+    expect(resolveTapTarget(rowUnder(marker), { ...opts, maskText: true })!.label).toBe('');
+    expect(resolveTapTarget(rowUnder(view('RNSentryReplayUnmask')), { ...opts, maskText: true })!.label).toBe('');
+  });
+
+  it('lets an OodlePrivacy view show again what another SDK masks, but not what it hides', () => {
+    const mask = view('RNSentryReplayMask');
+    expect(resolveTapTarget(rowUnder(mask, oodle('allow')), opts)!.label).toBe('John Smith');
+    expect(resolveTapTarget(rowUnder(oodle('allow'), mask), opts)!.label).toBe('');
+    expect(resolveTapTarget(rowUnder(view('DdPrivacyView', { hide: true }), oodle('allow')), opts)!.label).toBe('');
+  });
+
+  it('names a tap by the name prop of another SDK, after its own', () => {
+    const named = (extra: Record<string, unknown>) => {
+      const nodes = chain(...pressable({ onPress: noop, ...extra }), { type: 'RCTText', memoizedProps: {} });
+      return resolveTapTarget(nodes[nodes.length - 1], { ...opts, maskText: true })!.name;
+    };
+    expect(named({ 'sentry-label': 'Pay' })).toBe('Pay');
+    expect(named({ 'dd-action-name': 'Pay invoice', 'sentry-label': 'Pay' })).toBe('Pay invoice');
+    expect(named({ 'oodle-action-name': 'Settle', 'dd-action-name': 'Pay invoice' })).toBe('Settle');
+  });
+
+  it('makes no tap of a view that only another SDK names', () => {
+    const nodes = chain({ type: 'RCTView', memoizedProps: { 'sentry-label': 'Card' } });
+    expect(resolveTapTarget(nodes[nodes.length - 1], opts)).toBeNull();
+  });
+
   it('masks tap text only when the replay is on and masks all text', () => {
     // The default privacy is mask-all also when replay is off. Then there
     // is no replay to match, and the taps of the comparison runs with

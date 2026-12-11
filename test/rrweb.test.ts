@@ -245,6 +245,11 @@ describe('privacy', () => {
     expect(visibleText({ ...input, sen: true, pv: 'allow' }, opts('mask-sensitive-inputs'))).toBe('***');
   });
 
+  it('masks an input value that another SDK masks, at every level', () => {
+    expect(visibleText({ ...input, mi: true }, opts('mask-sensitive-inputs'))).toBe('***');
+    expect(visibleText({ ...title, mi: true }, opts('mask-sensitive-inputs'))).toBe('Inbox');
+  });
+
   it('honours OodlePrivacy overrides', () => {
     expect(visibleText({ ...title, pv: 'allow' }, opts('mask-all'))).toBe('Inbox');
     expect(visibleText({ ...title, pv: 'mask' }, opts('mask-sensitive-inputs'))).toBe('xxxxx');

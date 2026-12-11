@@ -198,9 +198,28 @@ it. The Oodle replay player plays them as it plays browser sessions.
   `'mask-sensitive-inputs'`. Under `'mask-all'` no text of the app is
   recorded; wrap a subtree in `<OodlePrivacy level="allow">` to show its
   text. Passwords, emails and phone numbers are masked at every level.
-- Images are recorded as gray boxes.
+- Images are recorded as gray boxes. So are `react-native-svg` drawings,
+  at every level: a chart, a code or a signature can show the user's
+  data. Wrap a drawing in `<OodlePrivacy level="allow">` to record it.
+  Glyphs of icon fonts are recorded.
 - `<OodlePrivacy level="hidden" | "mask" | "allow">` sets the privacy of
   one subtree.
+- Privacy views of other SDKs in the app also apply: what they mask for
+  that SDK is masked here.
+
+  | View or setting | In the Oodle replay |
+  | --- | --- |
+  | `DdPrivacyView` with `hide` | `hidden` |
+  | `DdPrivacyView` with `textAndInputPrivacy` `MASK_ALL` | `mask` |
+  | `DdPrivacyView` with `textAndInputPrivacy` `MASK_ALL_INPUTS` | input values masked |
+  | `DdPrivacyView` with `touchPrivacy` `HIDE` | no touches or tap positions |
+  | `RNSentryReplayMask` | `mask` |
+
+  They only add masking: a view that shows content for that SDK
+  (`MASK_SENSITIVE_INPUTS`, `RNSentryReplayUnmask`) shows nothing more
+  here. An `OodlePrivacy` view inside one can show its content again,
+  except inside a hidden view. A tap is also named by the `dd-action-name`
+  or `sentry-label` prop of the button, when it has no `oodle-action-name`.
 - `touchPrivacy: 'hide'` leaves touches out.
 - Tap actions follow the same rules. A tap inside a `hidden` or `mask`
   subtree, or anywhere under `'mask-all'` (except in an `allow` subtree),
