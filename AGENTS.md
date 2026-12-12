@@ -244,7 +244,7 @@ applied in TypeScript, from the native privacy flags (`pv`, `sen`).
 compares the result with a fresh full snapshot; keep it passing when the
 diff changes. rrweb-snapshot is pinned to the version the frontend uses.
 
-- Tap actions follow the replay privacy rules (`privacyLevelOf` in
+- Tap actions follow the replay privacy rules (`privacyOf` in
   `src/events/tap-target.ts`): under `hidden`, `mask` or `mask-all`, a tap
   has no text label and, in a private area, no position. `mask-all` is the
   default also with replay off, so it applies only while replay is on
