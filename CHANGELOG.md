@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.10
+
+### Replay privacy
+
+- The privacy views of other mobile RUM SDKs in the app now apply to the
+  replay and to tap actions. They only add masking, and never show more.
+  A view that is hidden for another SDK is not recorded (also if an
+  `OodlePrivacy` view with `level="allow"` is inside it). A view that
+  masks all text and inputs is masked. A view that masks input values
+  masks them here. A view that hides touches has no tap position. A
+  view that shows its content (no mask, unmask, mask sensitive inputs
+  only) changes nothing. An `OodlePrivacy` view with `level="allow"`
+  inside a masked view shows its content again, except inside a hidden
+  view. The names of other SDKs' action props name a tap that has no
+  `oodle-action-name`.
+- The SDK finds these views by class name, view tag or method name, not
+  by a link to those SDKs. A new version of one of them can change these
+  names. On iOS, a view whose settings cannot be read is masked.
+- Changed default: a `react-native-svg` drawing is a gray box at every
+  text level, unless it is inside `<OodlePrivacy level="allow">`. A chart,
+  a code or a signature pad can show the user's data. The icons of an
+  app that it draws with `react-native-svg` are gray boxes too: wrap them
+  in `OodlePrivacy` with `level="allow"` to record them. Glyphs of icon
+  fonts are still recorded.
+
 ## 0.1.9
 
 - iOS: a hang that the app does not come back from is reported as a crash
