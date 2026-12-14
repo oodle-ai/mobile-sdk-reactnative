@@ -361,8 +361,11 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
+          # Version 2.2.0 of the tool: version 2.3.0 gave some taps twice.
+          scripts/ci/retry.sh brew tap cameroncooke/axe
+          git -C "$(brew --repo cameroncooke/axe)" checkout 3369ab3
           scripts/ci/retry.sh brew install cameroncooke/axe/axe
-          command -v axe
+          axe --version
       - name: Compare on the simulator
         run: bash scripts/compare/run.sh ios "$FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/OodleExample.app" "$RUNNER_TEMP/compare"
       # Did the reference SDK record replay? Its servers say, from one launch
