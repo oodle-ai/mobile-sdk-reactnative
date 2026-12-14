@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Replay
+
+- Android: after a walk of the screen that stopped early (a busy main
+  thread or the time budget), the next capture walks the screen again,
+  also when the screen did not draw since. Before, the views after the
+  stop were not in the replay until the screen changed: on a still
+  screen, a welcome text was missing for the whole visit.
+- After less than 1 s in the background, the replay goes on with the
+  changes only, and does not start again with a full snapshot. Android
+  pauses an app for some ms when another activity starts over it for a
+  moment.
+
 ## 0.1.10
 
 ### Replay privacy

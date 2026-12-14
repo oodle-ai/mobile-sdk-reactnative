@@ -48,6 +48,14 @@ const TOUCH_MOVE_THROTTLE_MS = 50;
 const DRAG_SLOP_DP = 10;
 const MAX_NODES = 2000;
 const MAX_HIDDEN_AREAS = 200;
+/**
+ * A return to the app after less time away than this keeps the replay
+ * state: the next capture sends only what changed. Android pauses the
+ * app for some ms when another app starts an activity over it for a
+ * moment (seen: 6 and 15 ms on a test device). A full snapshot each
+ * time costs a walk of the whole screen at a busy moment.
+ */
+const SHORT_AWAY_MS = 1000;
 
 let recorder: WireframeRecorder | null = null;
 let wanted = false;
@@ -68,6 +76,15 @@ let touchStart: { x: number; y: number } | null = null;
 /** Hidden and masked areas of the last snapshot, as [x, y, w, h]. */
 let hiddenAreas: Array<[number, number, number, number]> = [];
 let dragging = false;
+/**
+ * The last walk stopped before it reached every view (a time budget or a
+ * busy main thread). The views after the stop are not in the replay yet,
+ * so the next capture must walk again, also when the screen did not draw
+ * since: on Android an unchanged screen skips the walk.
+ */
+let lastTruncated = false;
+/** When the app went to the background, or 0. */
+let backgroundAt = 0;
 
 function eligible(): boolean {
   const c = getConfig();
@@ -150,12 +167,13 @@ async function capture() {
     // On an idle screen native code skips the walk, unless a full
     // snapshot is due, which needs the whole screen, or pictures wait to
     // be sent.
-    const skipUnchanged = !full && !recorder.hasDeferredPictures;
+    const skipUnchanged = !full && !recorder.hasDeferredPictures && !lastTruncated;
     const raw = await native.captureWireframes({ maxNodes: MAX_NODES, skipUnchanged });
     if (!recording || !recorder) return;
     const snapshot = JSON.parse(raw) as WireframeSnapshot & { unchanged?: boolean };
     if (snapshot?.unchanged) return;
     if (!snapshot || !Array.isArray(snapshot.nodes) || !(snapshot.width > 0)) return;
+    lastTruncated = snapshot.truncated === true;
     const areas = privateAreas(snapshot);
     // A cut walk did not reach every view: keep the areas known before,
     // up to a limit, as repeated cut walks would add the same areas again.
@@ -201,7 +219,7 @@ export function syncRecording() {
     const c = getConfig()!;
     if (!recorder) recorder = new WireframeRecorder({ textAndInputPrivacy: c.replay.textAndInputPrivacy });
     recording = true;
-    pendingFull = true;
+    pendingFull = pendingFull || !recorder.initialized;
     startLoop();
     guardPromise(capture());
   } else {
@@ -258,15 +276,25 @@ export function onReplaySessionRenew(previous: SessionData | null) {
 
 export function onReplayBackground() {
   foreground = false;
+  backgroundAt = Date.now();
   recording = false;
   stopLoop();
   flushSegment();
 }
 
+/**
+ * After a short time away the replay goes on from the screen it has: the
+ * next capture sends a mutation. After a longer time a full snapshot
+ * starts it again. A new session (onReplaySessionRenew) always gets one.
+ */
 export function onReplayForeground() {
   foreground = true;
-  recorder?.reset();
-  pendingFull = true;
+  const away = backgroundAt > 0 ? Date.now() - backgroundAt : Infinity;
+  backgroundAt = 0;
+  if (!(away >= 0 && away < SHORT_AWAY_MS)) {
+    recorder?.reset();
+    pendingFull = true;
+  }
   syncRecording();
 }
 
@@ -372,4 +400,6 @@ export function resetReplay() {
   touchStart = null;
   dragging = false;
   hiddenAreas = [];
+  lastTruncated = false;
+  backgroundAt = 0;
 }
