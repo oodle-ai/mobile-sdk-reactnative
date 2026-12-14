@@ -162,11 +162,15 @@ else
   tap_label() {
     command -v axe > /dev/null || return 1
     [ -n "${SIM_UDID:-}" ] || SIM_UDID=$(sim_udid)
-    local attempt
+    local attempt began=$SECONDS
     for attempt in 1 2 3; do
-      axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1 && return 0
+      if axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1; then
+        echo "tap $1: made $((SECONDS - ${started:-0})) s after the start, took $((SECONDS - began)) s, attempt $attempt" >&2
+        return 0
+      fi
       [ "$attempt" -lt 3 ] && sleep 2
     done
+    echo "tap $1: failed $((SECONDS - ${started:-0})) s after the start" >&2
     return 1
   }
 fi
