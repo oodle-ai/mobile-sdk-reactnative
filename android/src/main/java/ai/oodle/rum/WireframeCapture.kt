@@ -187,6 +187,10 @@ object WireframeCapture {
         visit(w.stack.removeLast(), w)
       }
       busy = false
+      // A cut walk did not reach the views after the stop. The next walk
+      // must run also when the screen did not draw since, or those views
+      // never get into the replay of a still screen.
+      if (w.truncated) lastSignature = null
       val out = JSONObject()
       out.put("width", width)
       out.put("height", height)

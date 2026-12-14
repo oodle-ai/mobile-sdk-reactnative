@@ -837,6 +837,67 @@ describe('OodleRum end to end', () => {
     await settle(2000);
   });
 
+  // A walk on a busy main thread can stop before the last views in draw
+  // order. On Android an unchanged screen skips the walk, so on a still
+  // screen those views never got into the replay (a welcome text seen on
+  // a test device).
+  it('walks again after a cut walk, also when the screen did not change', async () => {
+    const before = screen;
+    screen = { ...screen, truncated: true } as typeof screen;
+    recorder.onViewChanged();
+    await settle(2000);
+    fakeNative.captureWireframes.mockClear();
+    await vi.advanceTimersByTimeAsync(3000);
+    const cut = fakeNative.captureWireframes.mock.calls.map((c) => JSON.parse(c[0] as string));
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.every((o) => o.skipUnchanged === false)).toBe(true);
+    screen = {
+      ...before,
+      nodes: [...before.nodes, { id: 60, k: 't', x: 16, y: 300, w: 300, h: 24, tx: 'Ready for pickup', fs: 16 }],
+    };
+    uploads.length = 0;
+    await settle(7000);
+    const rr = all('replay').flatMap((s) => s.events as Array<{ type: number }>);
+    expect(JSON.stringify(rr)).toContain('Ready for pickup');
+    // A whole walk lets an unchanged screen skip the walk again.
+    fakeNative.captureWireframes.mockClear();
+    await vi.advanceTimersByTimeAsync(3000);
+    const whole = fakeNative.captureWireframes.mock.calls.map((c) => JSON.parse(c[0] as string));
+    expect(whole.length).toBeGreaterThan(0);
+    expect(whole.every((o) => o.skipUnchanged === true)).toBe(true);
+    screen = before;
+    recorder.onViewChanged();
+    await settle(2000);
+  });
+
+  // Android pauses the app for some ms when an activity starts over it
+  // for a moment. The replay goes on with a mutation, not a full snapshot.
+  it('keeps the replay state after a very short time in the background', async () => {
+    await settle(2000);
+    uploads.length = 0;
+    rnStub.emitAppState('background');
+    await vi.advanceTimersByTimeAsync(6);
+    rnStub.emitAppState('active');
+    screen = {
+      ...screen,
+      nodes: [...screen.nodes, { id: 61, k: 't', x: 16, y: 340, w: 300, h: 24, tx: 'Back again', fs: 16 }],
+    };
+    await settle(7000);
+    const rr = all('replay').flatMap((s) => s.events as Array<{ type: number }>);
+    expect(JSON.stringify(rr)).toContain('Back again');
+    expect(rr.some((e) => e.type === 2)).toBe(false);
+    // A longer time away starts the replay again with a full snapshot.
+    uploads.length = 0;
+    rnStub.emitAppState('background');
+    await vi.advanceTimersByTimeAsync(5000);
+    rnStub.emitAppState('active');
+    await settle(7000);
+    expect(all('replay').flatMap((s) => s.events as Array<{ type: number }>).some((e) => e.type === 2)).toBe(true);
+    screen = { ...screen, nodes: screen.nodes.filter((n) => n.id !== 61) };
+    recorder.onViewChanged();
+    await settle(2000);
+  });
+
   it('pairs background and foreground, and goes on with the same view', async () => {
     rnStub.emitAppState('background');
     expect(events('visibility').map((e) => e.android_app_state)).toEqual(['background']);
