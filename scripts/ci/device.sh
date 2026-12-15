@@ -157,17 +157,25 @@ else
   # the app's touch handling as a finger does. simctl has no tap. Fails
   # when AXe is not installed or no element has the label. AXe reads the
   # accessibility tree, which can lack the element for a moment while the
-  # app draws, so AXe waits up to 6 s for the element. The tap is made
-  # once: a call that failed after its tap was made, tried again, made a
-  # second tap about 10 s later, and both SDKs recorded the two (iOS
-  # compare runs). A failed call is a missed tap, with AXe's error in the
-  # log.
+  # app draws, so AXe waits up to 6 s for the element.
+  # AXe tells if its input was sent. "No input was sent": the call is
+  # tried again (at most 3 calls). "Some input may have been sent": the
+  # call is not tried again, and the tap counts as made. In the compare
+  # runs both SDKs recorded these taps, and a second call made a second
+  # tap that both SDKs recorded too. Each error is in the log.
   tap_label() {
     command -v axe > /dev/null || return 1
     [ -n "${SIM_UDID:-}" ] || SIM_UDID=$(sim_udid)
-    local err
-    if err=$(axe tap --label "$1" --wait-timeout 6 --udid "$SIM_UDID" 2>&1 > /dev/null); then return 0; fi
-    echo "tap_label $1: ${err:-axe failed}" >&2
+    local err try
+    for try in 1 2 3; do
+      if err=$(axe tap --label "$1" --wait-timeout 6 --udid "$SIM_UDID" 2>&1 > /dev/null); then return 0; fi
+      echo "tap_label $1 (call $try): ${err:-axe failed}" >&2
+      case "$err" in
+        *"No input was sent"*) sleep 1 ;;
+        *"may have been sent"*) return 0 ;;
+        *) return 1 ;;
+      esac
+    done
     return 1
   }
 fi
