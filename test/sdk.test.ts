@@ -1202,6 +1202,46 @@ describe('OodleRum end to end', () => {
     expect(view).toMatchObject({ view_action_count: 3, view_frustration_count: 1 });
   });
 
+  // While the JS thread is blocked, the touches of two taps queue up. React
+  // Native then gives both touches to JS before either press handler runs.
+  // The start of the second touch dropped the first one, which still
+  // waited for its press: one tap where the reference SDK had two (iOS
+  // compare run, two tab taps during a 400 ms block).
+  it('records both taps when two touches end before their press handlers run', async () => {
+    sdk.OodleRum.startView('tabs-key', 'Tabs');
+    const React = (await import('react')).default;
+    type Element = { props: Record<string, () => void> };
+    const tab = (label: string) => {
+      const el = React.createElement('View', { onPress: () => {} }) as unknown as Element;
+      const fiber = { type: { displayName: 'Pressable' }, memoizedProps: { onPress: el.props.onPress, accessibilityLabel: label }, return: null };
+      return { el, event: { _targetInst: fiber } };
+    };
+    const home = tab('Home tab');
+    const orders = tab('Orders tab');
+    const blank = { _targetInst: { type: { displayName: 'View' }, memoizedProps: { accessibilityLabel: 'Blank area' }, return: null } };
+    const t = Date.now();
+    actions.touchStarted();
+    actions.touchEnded(home.event, { x: 10, y: 10, t }, { x: 10, y: 10, t: t + 1 });
+    actions.touchStarted();
+    actions.touchEnded(orders.event, { x: 90, y: 10, t: t + 2 }, { x: 90, y: 10, t: t + 3 });
+    home.el.props.onPress();
+    orders.el.props.onPress();
+    await vi.advanceTimersByTimeAsync(1000);
+    // A touch that pressed nothing, then a quick press of a button that
+    // ran before the end of its touch: the first touch is not a tap.
+    const t2 = Date.now();
+    actions.touchStarted();
+    actions.touchEnded(blank, { x: 50, y: 50, t: t2 }, { x: 50, y: 50, t: t2 + 1 });
+    actions.touchStarted();
+    orders.el.props.onPress();
+    actions.touchEnded(orders.event, { x: 90, y: 10, t: t2 }, { x: 90, y: 10, t: t2 + 3 });
+    await settle();
+
+    expect(tapsOn('Home tab')).toHaveLength(1);
+    expect(tapsOn('Orders tab')).toHaveLength(2);
+    expect(events('action').filter((a) => a.action_text === 'Blank area')).toHaveLength(0);
+  });
+
   it('marks a tap as an error tap when its press handler sends an error at once, before the touch ends', async () => {
     sdk.OodleRum.startView('validate-key', 'Validate');
     const React = (await import('react')).default;
