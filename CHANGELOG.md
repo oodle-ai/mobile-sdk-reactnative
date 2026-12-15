@@ -2,6 +2,16 @@
 
 ## 0.1.12
 
+### iOS
+
+- The SDK has a privacy manifest (`ios/PrivacyInfo.xcprivacy`). It
+  gives the data types that the SDK sends (crashes, performance and
+  diagnostic data, taps and screens, the session replay, and the user
+  that the app gives with `setUser()`), and the reason for the one
+  required-reason API that it uses (`mach_absolute_time`, system boot
+  time, 35F9.1). Xcode adds it to the privacy report of the app. No
+  data is used for tracking.
+
 ### Taps
 
 - Two taps that the user made while the JS thread was busy are now two
