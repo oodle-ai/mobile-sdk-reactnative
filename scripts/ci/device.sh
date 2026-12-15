@@ -157,16 +157,17 @@ else
   # the app's touch handling as a finger does. simctl has no tap. Fails
   # when AXe is not installed or no element has the label. AXe reads the
   # accessibility tree, which can lack the element for a moment while the
-  # app draws. One failed read must not fail the run, so the tap is tried
-  # three times, 2 s apart.
+  # app draws, so AXe waits up to 6 s for the element. The tap is made
+  # once: a call that failed after its tap was made, tried again, made a
+  # second tap about 10 s later, and both SDKs recorded the two (iOS
+  # compare runs). A failed call is a missed tap, with AXe's error in the
+  # log.
   tap_label() {
     command -v axe > /dev/null || return 1
     [ -n "${SIM_UDID:-}" ] || SIM_UDID=$(sim_udid)
-    local attempt
-    for attempt in 1 2 3; do
-      axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1 && return 0
-      [ "$attempt" -lt 3 ] && sleep 2
-    done
+    local err
+    if err=$(axe tap --label "$1" --wait-timeout 6 --udid "$SIM_UDID" 2>&1 > /dev/null); then return 0; fi
+    echo "tap_label $1: ${err:-axe failed}" >&2
     return 1
   }
 fi

@@ -39,8 +39,16 @@ on:
         description: Launches for each SDK in a round
         default: '5'
       providers:
-        description: 'What the cost runs compare: none, oodle (Oodle alone), reference (the app without Oodle), both (with Oodle added)'
+        description: 'What the cost runs compare: none, oodle (Oodle alone), reference (the app without Oodle), both (with Oodle added), both-no-<feature> (both, with press, resources, longtasks, vitals, console or errors of Oodle off)'
         default: none reference both
+      replay:
+        description: 'Session replay in the parity and cost runs: both (a job with and a job without), on or off'
+        type: choice
+        options:
+          - both
+          - 'on'
+          - 'off'
+        default: both
       steps:
         description: Steps of each walk
         default: '12'
@@ -97,6 +105,21 @@ on:
           - 'on'
           - 'off'
         default: 'on'
+      second_setup:
+        description: 'The second reporter on fieldwork-expo: default, tracing-replay (its tracing and replay on) or native (started from native code; use with jobs crash)'
+        type: choice
+        options:
+          - default
+          - tracing-replay
+          - native
+        default: default
+      reference_start:
+        description: 'How the crash cases start the reference SDK: initialize, or provider (as its provider component does, the SDKs after it in its callback)'
+        type: choice
+        options:
+          - initialize
+          - provider
+        default: initialize
       jobs:
         description: 'all (as the daily run), measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
         type: choice
@@ -114,7 +137,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.providers }}-${{ inputs.replay }}-${{ inputs.cost_rounds }}-${{ inputs.cost_launches }}-${{ inputs.second_setup }}-${{ inputs.reference_start }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -135,6 +158,8 @@ env:
   REFERENCE_APP_HANG: ${{ inputs.reference_app_hang || '2' }}
   SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
   SECOND_REPORTER_NATIVE_CRASHES: ${{ inputs.second_native_crashes || 'on' }}
+  SECOND_REPORTER_SETUP: ${{ inputs.second_setup || 'default' }}
+  REFERENCE_START: ${{ inputs.reference_start || 'initialize' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
   # reference SDK, then Oodle, then the second reporter.
   COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
@@ -171,12 +196,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON(inputs.replay == 'off' && '["off"]' || (inputs.replay == 'on' || inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
       SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
       SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      FIXTURE_PLATFORM: android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -269,12 +295,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
+        replay: ${{ fromJSON(inputs.replay == 'off' && '["off"]' || (inputs.replay == 'on' || inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
     env:
       REPLAY: ${{ matrix.replay }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
       SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
       SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
+      FIXTURE_PLATFORM: ios
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -400,6 +427,12 @@ jobs:
     if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      FIXTURE_PLATFORM: android
+      # A second reporter that native code starts, or a reference SDK that
+      # starts as its provider component does: only the orders of an app's start
+      # (the second reporter last), and the same without Oodle.
+      ORDERS: ${{ (inputs.second_setup == 'native' || inputs.reference_start == 'provider') && 'reference,oodle,second reference,second' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -472,6 +505,8 @@ jobs:
     timeout-minutes: 330
     env:
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      FIXTURE_PLATFORM: ios
+      ORDERS: ${{ (inputs.second_setup == 'native' || inputs.reference_start == 'provider') && 'reference,oodle,second reference,second' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

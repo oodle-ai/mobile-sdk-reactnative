@@ -607,6 +607,31 @@ describe('comparison scripts', () => {
     expect(md).toContain('**oodle, replay on: launches without a measure** (cpu_ms 1 of 4)');
   });
 
+  // A cost run with both-no-* setups finds the part of Oodle that uses
+  // time: each gives what Oodle adds next to the reference SDK.
+  it('gives what Oodle adds with each feature off', async () => {
+    const out = tmp();
+    const rows: string[] = [];
+    const cpu: Record<string, number> = { reference: 1000, both: 1500, 'both-no-press': 1100 };
+    for (const round of [1, 2, 3]) {
+      for (const provider of Object.keys(cpu)) {
+        rows.push(launchRow(provider, round, 1, cpu[provider] + round));
+      }
+    }
+    fs.writeFileSync(path.join(out, 'launches.ndjson'), rows.join('\n') + '\n');
+    const r = run('cost.mjs', out);
+    expect(r.status).toBe(0);
+    const { rows: cost, added } = JSON.parse(fs.readFileSync(path.join(out, 'cost.json'), 'utf8'));
+    expect(cost.map((x: { provider: string }) => x.provider)).toEqual(['reference', 'both', 'both-no-press']);
+    const of = (p: string) => added.find((x: { provider: string }) => x.provider === p);
+    expect(of('both').cpu_ms).toEqual({ median: 500, min: 500, max: 500 });
+    expect(of('both-no-press').cpu_ms).toEqual({ median: 100, min: 100, max: 100 });
+    expect(of('both-no-press').js_thread_ms).toEqual({ median: 50, min: 50, max: 50 });
+    const md = fs.readFileSync(path.join(out, 'cost.md'), 'utf8');
+    expect(md).toContain('| on | both | +500 (+500…+500) | +125 (+125…+125) | +250 (+250…+250) | +0 (+0…+0) |');
+    expect(md).toContain('| on | both-no-press | +100 (+100…+100) |');
+  });
+
   // The date of a reference SDK view update is the start of the view. With
   // the date only, its lag held the time on the screen.
   it('gives the lag of a reference view update from the time of the update', async () => {

@@ -19,7 +19,11 @@
 #
 # Usage: soak.sh android|ios <collector dir>
 # Environment:
-#   PROVIDER  none|oodle|reference|both (default both)
+#   PROVIDER  none|oodle|reference|both (default both). both-no-<feature>
+#             runs both with that Oodle feature off (press, resources,
+#             longtasks, vitals, console or errors;
+#             fixtures/fieldwork/src/telemetry/oodle.ts): cost runs with
+#             these find the part of Oodle that uses time.
 #   REPLAY    on|off (default on)
 #   LAUNCHES  number of launches (default 10)
 #   SEED      seed of the first launch; launch n uses SEED+n (default 1)
@@ -64,6 +68,10 @@ set -euo pipefail
 PLATFORM="${1:?android|ios}"
 OUT="${2:?collector dir}"
 PROVIDER="${PROVIDER:-both}"
+# The SDKs that start, and the Oodle feature that is off (both-no-press).
+SDKS="${PROVIDER%%-no-*}"
+OODLE_OFF=
+case "$PROVIDER" in *-no-*) OODLE_OFF="${PROVIDER#*-no-}" ;; esac
 REPLAY="${REPLAY:-on}"
 LAUNCHES="${LAUNCHES:-10}"
 SEED="${SEED:-1}"
@@ -96,8 +104,8 @@ ENDS=(background return kill)
 # set_scenario <name> <seed> [order] [fetch]
 set_scenario() {
   curl -fsS -X POST "$COLLECTOR/fixture/scenario" -d "$(printf \
-    '{"name":"%s","provider":"%s","replay":%s,"seed":%d,"steps":%d,"stepMs":%d,"vitals":%s,"rows":%d,"debug":%s,"settings":"%s","order":"%s","fetch":"%s"}' \
-    "$1" "$PROVIDER" "$REPLAY_JSON" "$2" "$STEPS" "$STEP_MS" "$VITALS_JSON" "$ROWS" "$DEBUG_JSON" "$SDK_SETTINGS" "${3:-oodle-first}" "${4:-xhr}")" > /dev/null
+    '{"name":"%s","provider":"%s","oodleOff":"%s","replay":%s,"seed":%d,"steps":%d,"stepMs":%d,"vitals":%s,"rows":%d,"debug":%s,"settings":"%s","order":"%s","fetch":"%s"}' \
+    "$1" "$SDKS" "$OODLE_OFF" "$REPLAY_JSON" "$2" "$STEPS" "$STEP_MS" "$VITALS_JSON" "$ROWS" "$DEBUG_JSON" "$SDK_SETTINGS" "${3:-oodle-first}" "${4:-xhr}")" > /dev/null
 }
 
 # The order of the SDKs in launch <n>.
@@ -158,7 +166,7 @@ TAP_TABS=(Orders Comms More)
 # for each SDK that the provider runs. The lowest of them.
 walks_done() {
   local files=() n min=
-  case "$PROVIDER" in
+  case "$SDKS" in
     oodle) files=("$OUT/events.ndjson") ;;
     reference) files=("$OUT/reference-events.ndjson") ;;
     both) files=("$OUT/events.ndjson" "$OUT/reference-events.ndjson") ;;

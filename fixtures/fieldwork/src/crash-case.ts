@@ -2,18 +2,26 @@ import { wait } from './autopilot';
 import { collectorUrl } from './config';
 import { crasher } from './crasher';
 import { oodle } from './telemetry/oodle';
-import { reference, setReferenceCrashCase } from './telemetry/reference';
+import { reference, type ReferenceStart, setReferenceCrashCase, setReferenceStart } from './telemetry/reference';
 import { startSecondReporter } from './telemetry/second';
 
 type Sdk = 'second' | 'reference' | 'oodle';
 
 /** A case of scripts/compare/crash-reporters.sh: the SDKs to start, in order, and the fault. */
-export type CrashCase = { order: Sdk[]; kind: string; ms: number; gap: number };
+export type CrashCase = {
+  order: Sdk[];
+  kind: string;
+  ms: number;
+  gap: number;
+  /** How the reference SDK starts: its initialize call, or as its provider component starts it. */
+  referenceStart: ReferenceStart;
+};
 
-const start: Record<Sdk, () => unknown> = {
+const start: Record<Sdk, (c: CrashCase) => unknown> = {
   second: () => startSecondReporter({ debug: true }),
-  reference: () => {
+  reference: (c) => {
     setReferenceCrashCase();
+    setReferenceStart(c.referenceStart);
     return reference.initialize(true, true);
   },
   oodle: () => oodle.initialize(true, true),
@@ -27,7 +35,7 @@ const start: Record<Sdk, () => unknown> = {
  */
 export async function runCrashCase(name: string, c: CrashCase, say: (status: string) => void) {
   for (const sdk of c.order) {
-    await start[sdk]();
+    await start[sdk](c);
     // By default each SDK installs its native handlers before the next one
     // starts. With no gap, the SDKs start as in an app's startup code.
     if (c.gap !== 0) await wait(1500);

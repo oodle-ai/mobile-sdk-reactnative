@@ -1,6 +1,8 @@
 import {
   BatchSize,
   CoreConfiguration,
+  DatadogProvider,
+  DatadogProviderConfiguration,
   DdRum,
   DdSdkReactNative,
   ErrorSource,
@@ -62,6 +64,39 @@ export function setReferenceCrashCase() {
   crashCase = true;
   verbosity = SdkVerbosity.DEBUG;
 }
+
+/**
+ * How the next initialize() starts the reference SDK: with its initialize
+ * call (the default), or as its provider component starts it in
+ * its first render. A crash case can choose (scripts/compare/crash-reporters.sh,
+ * REFERENCE_START).
+ */
+export type ReferenceStart = 'initialize' | 'provider';
+let startMode: ReferenceStart = 'initialize';
+export function setReferenceStart(value: ReferenceStart) {
+  startMode = value;
+}
+
+/**
+ * Runs the body of the provider component of the reference SDK, as its
+ * first render does, and waits for its onInitialization callback: an app
+ * that starts with that component starts the other SDKs there. The
+ * component uses no hooks, so a call gives the same steps as a render.
+ */
+function startAsProvider(config: DatadogProviderConfiguration) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The provider component did not call onInitialization')), 20_000);
+    DatadogProvider({
+      configuration: config,
+      onInitialization: () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      children: null,
+    });
+  });
+}
+
 let transitions: Promise<unknown> = Promise.resolve();
 const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
 
@@ -70,7 +105,7 @@ const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
 // handler, crash handlers, session replay and native vitals.
 export const reference: Telemetry = {
   async initialize(consent, replay = true) {
-    const config = new CoreConfiguration(
+    const args: ConstructorParameters<typeof CoreConfiguration> = [
       referenceConfig.clientToken,
       referenceConfig.env,
       consent ? TrackingConsent.GRANTED : TrackingConsent.NOT_GRANTED,
@@ -108,8 +143,9 @@ export const reference: Telemetry = {
           longTaskThresholdMs: 200,
         },
       },
-    );
-    await DdSdkReactNative.initialize(config);
+    ];
+    if (startMode === 'provider') await startAsProvider(new DatadogProviderConfiguration(...args));
+    else await DdSdkReactNative.initialize(new CoreConfiguration(...args));
     enabled = true;
     if (!replay) return 'Reference SDK enabled without replay';
     await SessionReplay.enable({

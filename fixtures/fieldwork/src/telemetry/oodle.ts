@@ -2,6 +2,28 @@ import { OodleRum, OodleSessionReplay } from '@oodle-ai/mobile-sdk-reactnative';
 import { apiHost, oodleConfig, shippedSettings } from '../config';
 import type { Telemetry } from './types';
 
+/**
+ * The Oodle features that a cost run can turn off, to find the part of the
+ * SDK that uses time (scripts/compare/soak.sh, a provider such as
+ * `both-no-press`).
+ */
+export type OodleFeature = 'press' | 'resources' | 'longtasks' | 'vitals' | 'console' | 'errors';
+export const OODLE_FEATURES: OodleFeature[] = ['press', 'resources', 'longtasks', 'vitals', 'console', 'errors'];
+const FEATURE_OFF: Record<OodleFeature, Record<string, false>> = {
+  press: { trackInteractions: false },
+  resources: { trackResources: false },
+  longtasks: { longTaskThresholdMs: false },
+  vitals: { vitals: false },
+  console: { trackConsole: false },
+  errors: { trackErrors: false },
+};
+let off: OodleFeature[] = [];
+
+/** Starts Oodle on the next initialize() without these features. */
+export function setOodleOff(features: OodleFeature[]) {
+  off = features;
+}
+
 let enabled = false;
 let currentView: string | undefined;
 let viewReady = false;
@@ -27,6 +49,7 @@ export const oodle: Telemetry = {
         touchPrivacy: 'show',
         startRecordingImmediately: consent,
       },
+      ...Object.assign({}, ...off.map((f) => FEATURE_OFF[f])),
     });
     enabled = ok;
     return ok ? 'Oodle enabled' : 'Oodle configuration rejected';

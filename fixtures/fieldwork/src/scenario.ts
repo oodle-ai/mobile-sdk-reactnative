@@ -3,6 +3,7 @@ import { collectorUrl, type SdkSettings, type TelemetryProvider } from './config
 import type { CrashCase } from './crash-case';
 import { runSoak } from './soak';
 import { telemetry } from './telemetry';
+import { OODLE_FEATURES, type OodleFeature } from './telemetry/oodle';
 
 export type Scenario = {
   name: string;
@@ -31,19 +32,34 @@ export type Scenario = {
    * one that does not run on XHR, as Expo's (`native`, src/native-fetch.ts).
    */
   fetch: 'xhr' | 'native';
+  /** Oodle features that this start turns off (a cost run that finds what uses time). */
+  oodleOff?: OodleFeature[];
   /** Set for a case of scripts/compare/crash-reporters.sh, whose order is a list. */
   crash?: CrashCase;
 };
 
 /** The crash case of a scenario of crash-reporters.sh, or undefined. */
-function crashCase(body: { order?: unknown; kind?: unknown; ms?: unknown; gap?: unknown }): CrashCase | undefined {
+function crashCase(body: {
+  order?: unknown;
+  kind?: unknown;
+  ms?: unknown;
+  gap?: unknown;
+  referenceStart?: unknown;
+}): CrashCase | undefined {
   if (!Array.isArray(body.order) || typeof body.kind !== 'string') return undefined;
   return {
     order: body.order.filter((s) => s === 'second' || s === 'reference' || s === 'oodle'),
     kind: body.kind,
     ms: int(body.ms, 0),
     gap: body.gap === 0 ? 0 : 1500,
+    referenceStart: body.referenceStart === 'provider' ? 'provider' : 'initialize',
   };
+}
+
+/** The Oodle features in a comma-separated list, such as "press,vitals". */
+function oodleOff(value: unknown): OodleFeature[] {
+  if (typeof value !== 'string') return [];
+  return value.split(',').filter((f): f is OodleFeature => OODLE_FEATURES.includes(f as OodleFeature));
 }
 
 export const NO_SCENARIO: Scenario = { name: 'none', order: 'oodle-first', replay: true, seed: 1, steps: 12, stepMs: 800, settings: 'ci', fetch: 'xhr' };
@@ -96,6 +112,7 @@ export async function fetchScenario(): Promise<Scenario> {
       debug: body.debug === true,
       settings: body.settings === 'shipped' ? 'shipped' : 'ci',
       fetch: body.fetch === 'native' ? 'native' : 'xhr',
+      oodleOff: oodleOff(body.oodleOff),
       crash: crashCase(body),
     };
   } catch {

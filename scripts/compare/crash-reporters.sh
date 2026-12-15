@@ -28,7 +28,9 @@
 #   default booted), MAX_RETRIES (default 5), CRASH_APP_ID and
 #   CRASH_APP_PROCESS (the app, when it is not the crash reporter fixture),
 #   AFTER_SECONDS (how long the start after a crash runs, to send it;
-#   default 25).
+#   default 25), REFERENCE_START (initialize, the default, or provider: the
+#   reference SDK starts as its provider component starts it, and the
+#   SDKs after it start when it calls back, as in an app that uses it).
 set -euo pipefail
 PLATFORM="${1:?android|ios}"
 APP="${2:?apk or .app}"
@@ -114,7 +116,7 @@ start_collector() {
 set_scenario() {
   local order="\"${2//,/\",\"}\""
   curl -fsS -X POST http://localhost:4318/fixture/scenario \
-    -d "{\"name\":\"$1\",\"order\":[$order],\"kind\":\"$3\",\"ms\":$4,\"gap\":${GAP:-1500}}" > /dev/null
+    -d "{\"name\":\"$1\",\"order\":[$order],\"kind\":\"$3\",\"ms\":$4,\"gap\":${GAP:-1500},\"referenceStart\":\"${REFERENCE_START:-initialize}\"}" > /dev/null
 }
 
 run_case() {

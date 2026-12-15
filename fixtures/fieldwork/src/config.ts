@@ -28,6 +28,13 @@ const fixtureEnv = values as {
   secondNativeCrashes?: boolean;
   /** The DSN of the second crash reporter on its own servers (LIVE=1). */
   secondDsn?: string;
+  /**
+   * How the second crash reporter is set up (SECOND_REPORTER_SETUP):
+   * `default`, `tracing-replay` (its tracing and session replay on, for
+   * all sessions) or `native` (native code starts it before the JS runs,
+   * create-expo-fixture.sh).
+   */
+  secondSetup?: 'default' | 'tracing-replay' | 'native';
 };
 
 export const telemetryProvider = fixtureEnv.provider;
@@ -67,6 +74,8 @@ export const secondReporterDsn = fixtureEnv.secondDsn ?? `http://abc123@${host}:
 export const referenceAppHangSeconds = fixtureEnv.referenceAppHang === undefined ? 2 : fixtureEnv.referenceAppHang;
 
 export const secondReporterNativeCrashes = fixtureEnv.secondNativeCrashes !== false;
+
+export const secondReporterSetup = fixtureEnv.secondSetup ?? 'default';
 
 /** The real servers of both SDKs (LIVE=1 in write-fixture-env.mjs), or null. */
 const live = fixtureEnv.live;

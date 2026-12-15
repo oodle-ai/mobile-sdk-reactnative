@@ -14,10 +14,13 @@
 // SECOND_REPORTER_NATIVE_CRASHES=off turns off the native crash reporting
 // of the second reporter. REFERENCE_APP_HANG is the time in seconds from
 // which the reference SDK reports an iOS app hang (default 2), or 0 for off.
+// SECOND_REPORTER_SETUP sets up the second reporter of the Expo fixture:
+// default, tracing-replay or native (fixtures/fieldwork/src/config.ts).
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const PROVIDERS = ['none', 'oodle', 'reference', 'both'];
+const SECOND_SETUPS = ['default', 'tracing-replay', 'native'];
 
 /** The FixtureEnv (fixtures/fieldwork/src/config.ts) for `env`. */
 export function fixtureEnv(provider, env) {
@@ -53,7 +56,10 @@ export function fixtureEnv(provider, env) {
   const text = env.REFERENCE_APP_HANG?.trim();
   if (text && !(Number(text) >= 0)) throw new Error(`REFERENCE_APP_HANG must be a number of seconds, not "${text}"`);
   const hang = text ? { referenceAppHang: Number(text) || null } : {};
-  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang };
+  const setup = env.SECOND_REPORTER_SETUP?.trim();
+  if (setup && !SECOND_SETUPS.includes(setup)) throw new Error(`Unknown SECOND_REPORTER_SETUP: ${setup}`);
+  const secondSetup = setup && setup !== 'default' ? { secondSetup: setup } : {};
+  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang, ...secondSetup };
 }
 
 // realpath: Node gives import.meta.url with symlinks resolved.

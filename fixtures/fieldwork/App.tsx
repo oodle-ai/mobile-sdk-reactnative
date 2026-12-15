@@ -14,6 +14,7 @@ import { installNativeFetch } from './src/native-fetch';
 import { fetchScenario, NO_SCENARIO, reportReady, runScenario, type Scenario } from './src/scenario';
 import { setSdkSettings, type TelemetryProvider as Provider } from './src/config';
 import { currentProvider, setReferenceFirst, setProvider, telemetry } from './src/telemetry';
+import { setOodleOff } from './src/telemetry/oodle';
 import { setReferenceDebug } from './src/telemetry/reference';
 import { TelemetryProvider } from './src/telemetry/provider';
 
@@ -46,6 +47,7 @@ export default function App() {
         setReferenceFirst(s.order === 'reference-first');
         setReferenceDebug(s.debug === true);
         setSdkSettings(s.settings);
+        setOodleOff(s.oodleOff ?? []);
         // Before the SDKs start, as Expo puts its fetch in place before
         // the app's code runs: the SDKs wrap the fetch that they find.
         if (s.fetch === 'native') installNativeFetch();

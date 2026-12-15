@@ -32,6 +32,13 @@ describe('fixture settings', () => {
     expect(() => fixtureEnv('both', { ...LIVE, [name]: '' })).toThrow(`${name} is not set`);
   });
 
+  it('sets up the second reporter as the build asks', () => {
+    expect(fixtureEnv('both', { SECOND_REPORTER_SETUP: 'default' })).not.toHaveProperty('secondSetup');
+    expect(fixtureEnv('both', { SECOND_REPORTER_SETUP: 'native' }).secondSetup).toBe('native');
+    expect(fixtureEnv('both', { SECOND_REPORTER_SETUP: 'tracing-replay' }).secondSetup).toBe('tracing-replay');
+    expect(() => fixtureEnv('both', { SECOND_REPORTER_SETUP: 'other' })).toThrow('Unknown SECOND_REPORTER_SETUP');
+  });
+
   it('stops on an unknown provider', () => {
     expect(() => fixtureEnv('other', {})).toThrow('Unknown provider');
   });

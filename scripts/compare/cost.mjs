@@ -84,6 +84,9 @@ const NETWORK = ['requests', 'events_kb', 'replay_kb', 'span_requests', 'spans_k
 const MEDIAN_OF_LAUNCHES = new Set(['js_to_ready_ms', 'ready_ms', 'js_start_ms', 'first_frame_ms']);
 const numbers = (values) => values.filter((x) => typeof x === 'number' && Number.isFinite(x));
 
+/** both, or both with an Oodle feature off (both-no-press: soak.sh). */
+const isBoth = (provider) => provider === 'both' || provider.startsWith('both-no-');
+
 /** The values of each round of one provider and replay setting. */
 function roundsOf(provider, replay, group) {
   const rounds = new Map();
@@ -93,7 +96,7 @@ function roundsOf(provider, replay, group) {
     const mine = requests.filter(
       // The second crash reporter runs in the launches of the reference SDK.
       (r) =>
-        (provider === 'both' || r.sdk === provider || (provider === 'reference' && r.sdk === 'second')) &&
+        (isBoth(provider) || r.sdk === provider || (provider === 'reference' && r.sdk === 'second')) &&
         (r.scenario?.startsWith(`soak-${prefix}-`) || r.scenario === `flush-${prefix}`),
     );
     const n = ls.length;
@@ -190,12 +193,13 @@ function framesResetSummary() {
 const framesReset = platform === 'android' ? framesResetSummary() : null;
 
 // What Oodle adds to an app that already runs the reference SDK: the
-// difference between `both` and `reference` in each round.
+// difference between `both` and `reference` in each round. A both-no-*
+// row gives what Oodle adds with that feature off.
 const added = [];
 for (const g of groups.values()) {
   const ref = groups.get(`reference|${g.replay}`);
-  if (g.provider !== 'both' || !ref) continue;
-  const row = { replay: g.replay };
+  if (!isBoth(g.provider) || !ref) continue;
+  const row = { provider: g.provider, replay: g.replay };
   for (const field of [...Object.keys(DEVICE), ...NETWORK]) {
     const deltas = present(
       [...g.rounds.entries()].map(([round, r]) => {
@@ -209,7 +213,8 @@ for (const g of groups.values()) {
 }
 
 const ORDER = ['none', 'oodle', 'reference', 'both'];
-rows.sort((a, b) => a.replay.localeCompare(b.replay) || ORDER.indexOf(a.provider) - ORDER.indexOf(b.provider));
+const rank = (p) => (ORDER.includes(p) ? ORDER.indexOf(p) : ORDER.length);
+rows.sort((a, b) => a.replay.localeCompare(b.replay) || rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider));
 
 const num = (v, digits = 0) => (v === null || v === undefined ? '–' : Number(v).toFixed(digits));
 const signed = (v, digits) => `${v >= 0 ? '+' : ''}${num(v, digits)}`;
@@ -275,6 +280,22 @@ lines.push(
   '- **Requests** and **Events KB** leave out client spans, which have their own columns. The reference SDK sends no spans to the collector.',
   '- **Lag**: from the time of each event to its arrival at the collector. For a view update it is the time of the update; the reference SDK gives a view the time of its start, so the collector adds its time spent.',
 );
+// What Oodle adds next to the reference SDK, round by round. With rows of
+// both-no-*, the difference between them and `both` is the cost of that
+// feature.
+if (added.length) {
+  const delta = (d) => (d ? `${signed(d.median)} (${signed(d.min)}…${signed(d.max)})` : '–');
+  lines.push(
+    '',
+    'What Oodle adds to the launches of the reference SDK: the difference from `reference` in each round, the median (lowest…highest round).',
+    '',
+    '| Replay | SDK | CPU ms | Main thread ms | JS thread ms | Memory KB |',
+    '|---|---|---|---|---|---|',
+  );
+  for (const a of [...added].sort((x, y) => x.replay.localeCompare(y.replay) || rank(x.provider) - rank(y.provider) || x.provider.localeCompare(y.provider))) {
+    lines.push(`| ${a.replay} | ${a.provider} | ${delta(a.cpu_ms)} | ${delta(a.main_ms)} | ${delta(a.js_thread_ms)} | ${delta(a.mem_kb)} |`);
+  }
+}
 for (const r of rows) {
   const lost = Object.entries(r.missing ?? {}).filter(([, n]) => n > 0);
   if (lost.length) {

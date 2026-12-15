@@ -10,7 +10,11 @@
 # its React Native. REFERENCE_SDK_VERSION sets the reference SDK (default
 # 3.11.0) and SECOND_REPORTER_VERSION the second reporter (default 8.14.3);
 # each can be `latest`. The environment can also send the SDKs to their real
-# servers: see write-fixture-env.mjs.
+# servers: see write-fixture-env.mjs. SECOND_REPORTER_SETUP=native starts
+# the second reporter from native code, before the JS runs (its Expo
+# plugin adds the call to the app's start), as apps that want crashes from
+# the start do; FIXTURE_PLATFORM (android or ios) then gives the host of the
+# mock collector, which native code reads from a file at build time.
 set -euo pipefail
 
 TARBALL="$(cd "$(dirname "${1:?SDK tarball}")" && pwd)/$(basename "$1")"
@@ -60,6 +64,29 @@ retry npm install --no-audit --no-fund
 # Its Android files go in after prebuild, which creates the folder.
 cp -R "$REPO/fixtures/fieldwork/App.tsx" "$REPO/fixtures/fieldwork/src" .
 cp -R "$REPO/fixtures/fieldwork-expo/." .
+if [ "${SECOND_REPORTER_SETUP:-default}" = native ]; then
+  # The plugin writes these options to a file, which the
+  # native start reads. The JS start (src/telemetry/second.ts) then does
+  # not start native code again.
+  node -e '
+    const fs = require("fs");
+    const [platform, host, liveDsn, nativeCrashes] = process.argv.slice(1);
+    const app = JSON.parse(fs.readFileSync("app.json"));
+    const plugin = app.expo.plugins.find((p) => Array.isArray(p) && p[0] === "@sentry/react-native/expo");
+    const collector = host || (platform === "android" ? "10.0.2.2" : "localhost");
+    Object.assign(plugin[1], {
+      useNativeInit: true,
+      options: {
+        dsn: liveDsn || `http://abc123@${collector}:4318/1`,
+        environment: "perf",
+        debug: true,
+        enableNativeCrashHandling: nativeCrashes !== "off",
+      },
+    });
+    fs.writeFileSync("app.json", JSON.stringify(app, null, 2));
+  ' "${FIXTURE_PLATFORM:?FIXTURE_PLATFORM is needed with SECOND_REPORTER_SETUP=native}" "${FIXTURE_HOST:-}" \
+    "$([ "${LIVE:-0}" = 1 ] && echo "${SECOND_REPORTER_DSN:-}")" "${SECOND_REPORTER_NATIVE_CRASHES:-on}"
+fi
 # The native module that makes the faults of the crash cases.
 cp -R "$REPO/fixtures/crash-reporters/modules" .
 node "$REPO/scripts/ci/write-fixture-env.mjs" "$PROVIDER" src/fixture-env.json
