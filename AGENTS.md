@@ -357,7 +357,12 @@ and replay, so one build serves every run.
   screen moves) and records the taps, so `taps` checks
   Oodle's taps and their labels against them. A launch ends at least
   5 s after its last tap (`TAP_SETTLE_S`): AXe can be slow, and a kill
-  just after a late tap tested what the kill lost, not the taps. The reference SDK finds
+  just after a late tap tested what the kill lost, not the taps. AXe
+  at times gives the app one touch more than CI records (an attempt
+  fails after it tapped, and the retry taps again; `tap_label` logs each
+  attempt). A touch that both SDKs report within 50 ms counts as a touch
+  that the app got (`taps-unrecorded`, info); one that only Oodle
+  reports fails `taps`. The reference SDK finds
   taps through its Babel plugin, which `create-fixture.sh` adds to the
   fixture (without it, it reported none); `taps (reference)` gives its
   taps against the same ones (info). A tap that CI could not make fails
