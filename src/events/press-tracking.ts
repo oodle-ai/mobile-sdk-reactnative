@@ -29,7 +29,7 @@ type CreateElement = (type: unknown, props: unknown, ...rest: unknown[]) => unkn
  */
 const wrappers = new WeakMap<Handler, Handler>();
 const ourWrappers = new WeakSet<Handler>();
-let listener: (() => void) | null = null;
+let listener: ((handler: Handler) => void) | null = null;
 let installed = false;
 let active = false;
 
@@ -38,7 +38,7 @@ function wrap(fn: Handler): Handler {
   if (!w) {
     w = function (this: unknown, ...args: unknown[]) {
       // Instrumentation must never stop a press.
-      guard(() => listener?.());
+      guard(() => listener?.(w as Handler));
       return fn.apply(this, args);
     };
     wrappers.set(fn, w);
@@ -91,9 +91,10 @@ function load(fn: () => unknown): unknown {
  * on, and calls `onPress` when one runs. Elements made before this keep
  * their handlers until they render again, so init() runs as early as it
  * can. Gives false when React could not be patched: the caller then
- * counts a tap without a press.
+ * counts a tap without a press. `onPress` gets the wrapper, which is the
+ * prop that the element has.
  */
-export function installPressTracking(onPress: () => void): boolean {
+export function installPressTracking(onPress: (handler: Handler) => void): boolean {
   listener = onPress;
   if (installed) return active;
   installed = true;

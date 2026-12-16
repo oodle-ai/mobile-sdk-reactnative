@@ -12,6 +12,9 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "15.1" }
   s.source       = { :git => package["repository"]["url"], :tag => "v#{s.version}" }
   s.source_files = "ios/**/*.{h,m,mm,swift}"
+  # The privacy manifest goes in a bundle of its own, so that Xcode adds
+  # it to the privacy report of the app.
+  s.resource_bundles = { "OodleMobileSdkReactNativePrivacy" => ["ios/PrivacyInfo.xcprivacy"] }
   s.swift_version = "5.9"
   s.frameworks   = "UIKit", "Network", "QuartzCore"
   # gzip for uploads (OodleRum.mm).

@@ -64,8 +64,20 @@ interface EndedTouch {
   end: TouchPoint;
 }
 
-/** A touch that ended as a tap, and waits for its press. */
+/** The last touch that ended as a tap, and waits for its press. */
 let waitingTouch: EndedTouch | null = null;
+/**
+ * Touches that ended as taps before the current touch started, and wait
+ * for their press. While the JS thread is blocked, the touches of two
+ * taps queue up, and React Native gives JS both touches before either
+ * press handler runs. A press takes one of these touches only when its
+ * handler is on the touched element or above it: a touch that pressed
+ * nothing is not a tap.
+ */
+let earlierTouches: EndedTouch[] = [];
+const MAX_EARLIER_TOUCHES = 4;
+/** How far up from the touched element a press handler is looked for. */
+const MAX_HANDLER_DEPTH = 64;
 /** When a press handler ran during the current touch, before it ended. */
 let pressedAt = -Infinity;
 
@@ -75,8 +87,24 @@ function isTapGesture(start: TouchPoint, end: TouchPoint): boolean {
 
 /** Called by OodleProvider when a touch starts. A press from before it is not its press. */
 export function touchStarted() {
+  if (waitingTouch) {
+    earlierTouches.push(waitingTouch);
+    if (earlierTouches.length > MAX_EARLIER_TOUCHES) earlierTouches.shift();
+  }
   waitingTouch = null;
   pressedAt = -Infinity;
+}
+
+/** True when `handler` is a press prop of the touched element or of an element above it. */
+function touchHasHandler(touch: EndedTouch, handler: unknown): boolean {
+  let fiber = fiberFromEvent(touch.event);
+  for (let depth = 0; fiber && depth < MAX_HANDLER_DEPTH; depth++, fiber = fiber.return ?? null) {
+    const props = fiber.memoizedProps as Record<string, unknown> | null | undefined;
+    if (props && (props.onPress === handler || props.onLongPress === handler || props.onValueChange === handler)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -99,9 +127,21 @@ export function touchEnded(startEvent: unknown, start: TouchPoint, end: TouchPoi
   waitingTouch = { event: startEvent, start, end };
 }
 
-/** Called when a press handler runs (press-tracking.ts). */
-export function pressed() {
+/**
+ * Called when a press handler runs (press-tracking.ts), with the handler
+ * that the element has as its prop.
+ */
+export function pressed(handler?: unknown) {
   const now = Date.now();
+  earlierTouches = earlierTouches.filter((t) => now - t.end.t <= PRESS_MATCH_MS);
+  // The oldest of the earlier touches first: queued presses run in the
+  // order of their touches.
+  const i = handler === undefined ? -1 : earlierTouches.findIndex((t) => touchHasHandler(t, handler));
+  if (i >= 0) {
+    const [touch] = earlierTouches.splice(i, 1);
+    recordTap(touch.event, touch.start, touch.end);
+    return;
+  }
   const touch = waitingTouch;
   if (touch && now - touch.end.t <= PRESS_MATCH_MS) {
     // Nested controls each run a wrapped handler for one press: the first
@@ -226,5 +266,8 @@ export function trackEvent(name: string, properties?: Record<string, unknown>) {
 
 export function resetActions() {
   recentTaps = [];
+  waitingTouch = null;
+  earlierTouches = [];
+  pressedAt = -Infinity;
   operations.clear();
 }
