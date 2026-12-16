@@ -44,7 +44,8 @@
 #   TAPS      on|off: CI taps two tabs in each launch, 8 s and 12 s after
 #             the start, with a real touch (tap_label in
 #             scripts/ci/device.sh), and records the taps that it made
-#             (default on)
+#             (default on). The launch ends at least TAP_SETTLE_S after
+#             the last tap.
 #   SDK_SETTINGS  ci|shipped: the upload and log settings of both SDKs
 #             (fixtures/fieldwork/src/config.ts, default ci)
 #   REFERENCE_DEBUG  1 starts the reference SDK with its debug log, in the device log
@@ -92,6 +93,13 @@ REPLAY_JSON=$([ "$REPLAY" = off ] && echo false || echo true)
 DEBUG_JSON=$([ "${REFERENCE_DEBUG:-0}" = 1 ] && echo true || echo false)
 LAUNCHES_FILE="${LAUNCHES_FILE:-$OUT/launches.ndjson}"
 ENDS=(background return kill)
+# The shortest time from the last tap to the end of a launch. AXe can be
+# slow on a busy runner, and the taps then come late: in the iOS compare
+# runs a tap came 1.5 s before the kill, and the SDK lost the tap that it
+# had not written to disk yet. The `taps` check is for the taps that the
+# SDK finds, not for what a kill just after a tap loses. With the shipped
+# settings a queued event waits up to 5 s in memory.
+TAP_SETTLE_S="${TAP_SETTLE_S:-5}"
 
 # set_scenario <name> <seed> [order] [fetch]
 set_scenario() {
@@ -214,11 +222,13 @@ for i in $(seq 1 "$LAUNCHES"); do
   # on it, so a broken tap tool does not pass as a run without taps.
   taps=
   missed=
+  last_tap=0
   if [ "$TAPS" = on ]; then
     offset=8
     for label in "${TAP_TABS[$((i % ${#TAP_TABS[@]}))]}" Home; do
       sleep_until $((started + offset))
       if tap_label "$label"; then taps="$taps\"$label\","; else missed="$missed\"$label\","; fi
+      last_tap=$SECONDS
       offset=$((offset + 4))
     done
   fi
@@ -232,6 +242,7 @@ for i in $(seq 1 "$LAUNCHES"); do
     done
   fi
   sleep_until $((started + LAUNCH_SECONDS))
+  if [ "$last_tap" -gt 0 ]; then sleep_until $((last_tap + TAP_SETTLE_S)); fi
   if [ -n "$sampler" ]; then wait "$sampler" || true; fi
   # A killed app is measured before the kill. The other ends are measured
   # after the background, so the work that the SDKs do on the way to the

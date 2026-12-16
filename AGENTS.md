@@ -355,7 +355,9 @@ and replay, so one build serves every run.
   where simctl has no tap; Android reads the tab positions once, in a
   start with the scenario's `still`, because its UI dump fails while the
   screen moves) and records the taps, so `taps` checks
-  Oodle's taps and their labels against them. The reference SDK finds
+  Oodle's taps and their labels against them. A launch ends at least
+  5 s after its last tap (`TAP_SETTLE_S`): AXe can be slow, and a kill
+  just after a late tap tested what the kill lost, not the taps. The reference SDK finds
   taps through its Babel plugin, which `create-fixture.sh` adds to the
   fixture (without it, it reported none); `taps (reference)` gives its
   taps against the same ones (info). A tap that CI could not make fails
