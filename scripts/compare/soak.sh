@@ -44,7 +44,7 @@
 #   TAPS      on|off: CI taps two tabs in each launch, 8 s and 12 s after
 #             the start, with a real touch (tap_label in
 #             scripts/ci/device.sh), and records the taps that it made
-#             (default on). The launch ends at least TAP_SETTLE_S after
+#             (default on). The launch ends at least 5 s after
 #             the last tap.
 #   SDK_SETTINGS  ci|shipped: the upload and log settings of both SDKs
 #             (fixtures/fieldwork/src/config.ts, default ci)
@@ -99,7 +99,7 @@ ENDS=(background return kill)
 # had not written to disk yet. The `taps` check is for the taps that the
 # SDK finds, not for what a kill just after a tap loses. With the shipped
 # settings a queued event waits up to 5 s in memory.
-TAP_SETTLE_S="${TAP_SETTLE_S:-5}"
+TAP_SETTLE_S=5
 
 # set_scenario <name> <seed> [order] [fetch]
 set_scenario() {
