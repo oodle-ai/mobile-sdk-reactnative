@@ -12,6 +12,7 @@
 import { isoTime } from '../core/clock';
 import { emit, setErrorObserver, type EventData } from './emit';
 import { guard, safeTimeout } from '../core/guard';
+import { persistQueueSoon } from '../core/transport';
 
 /** How long a tap stays open. The reference SDK waits 100 ms for errors. */
 export const ERROR_TAP_WINDOW_MS = 100;
@@ -70,6 +71,8 @@ export function releaseTap() {
     h.data.action_frustration_types = 'error_tap';
   }
   emit(h.data);
+  // The tap and the screen that it opens reach disk soon.
+  persistQueueSoon();
 }
 
 /**

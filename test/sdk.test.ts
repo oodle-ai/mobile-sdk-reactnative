@@ -1027,6 +1027,22 @@ describe('OodleRum end to end', () => {
     await settle();
   });
 
+  // An app that ends in the foreground without warning (a native crash,
+  // the OS) keeps the tap and the screen that it opened.
+  it('writes a tap and the screen that it opens to the outbox within 500 ms', async () => {
+    sdk.OodleRum.startView('before-tap-key', 'BeforeTap');
+    await settle();
+    store.delete('outbox');
+    const t = Date.now();
+    actions.recordTap(pressable('Open timesheet'), { x: 10, y: 10, t }, { x: 10, y: 10, t: t + 50 });
+    sdk.OodleRum.startView('timesheet-key', 'Timesheet');
+    await vi.advanceTimersByTimeAsync(500);
+    const box = store.get('outbox') ?? '';
+    expect(box).toContain('Open timesheet');
+    expect(box).toContain('"app_screen_name":"Timesheet"');
+    await settle();
+  });
+
   // An app left open on one screen: the view refresh, replay and the
   // app's own requests run on, and other RUM SDKs start no new session.
   it('starts no session while the app sits idle, and one at the next tap', async () => {

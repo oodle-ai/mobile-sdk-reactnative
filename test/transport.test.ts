@@ -13,6 +13,7 @@ import {
   holdSends,
   pendingCounts,
   persistOutbox,
+  persistQueueSoon,
   resetTransport,
   restoreOutbox,
   retryDelayMs,
@@ -168,6 +169,45 @@ describe('transport', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(delivered()).toBe(1);
     expect(storage.get('outbox')).toBeNull();
+  });
+
+  // CI ended the app 2 s after a tap. With a flush interval of 2 s the tap
+  // was only in memory, and the reference SDK had it on disk.
+  it('writes the queue to the outbox within 500 ms of a user action, with any flush interval', async () => {
+    setConfig(resolveConfig({ instanceId: 'inst', apiKey: 'key', endpoint: 'https://c.oodle.ai', service: 'app', flushIntervalMs: 2000 }, 'android').config!);
+    enqueue('events', { n: 1 });
+    persistQueueSoon();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(storage.get('outbox')).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(storage.get('outbox')).toContain('"n":1');
+    expect(sent).toHaveLength(0);
+
+    // The flush writes the outbox again with the body and its id, and the
+    // answer removes it: the next start sends nothing again.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(delivered()).toBe(1);
+    expect(storage.get('outbox')).toBeNull();
+    restart();
+    restoreOutbox();
+    await vi.runAllTimersAsync();
+    expect(delivered()).toBe(1);
+  });
+
+  it('makes the wait for a queue write shorter after a user action, never longer', async () => {
+    enqueue('events', { n: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    persistQueueSoon();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get('outbox')).toContain('"n":1');
+
+    storage.remove('outbox');
+    enqueue('events', { n: 2 });
+    persistQueueSoon();
+    // A later item does not move the write after the action back to 5 s.
+    enqueue('events', { n: 3 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get('outbox')).toContain('"n":3');
   });
 
   // A measure capped at 64 KB let a "500 KB" batch hold megabytes of replay.
