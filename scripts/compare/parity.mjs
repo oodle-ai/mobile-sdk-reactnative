@@ -89,6 +89,40 @@ const tapsOf = new Map(bothLaunches.filter((l) => Array.isArray(l.taps)).map((l)
 const tapsMissed = bothLaunches.flatMap((l) => l.taps_missed ?? []);
 /** The label of an Oodle tap: its name is `Pressable ("Orders")`. */
 const tapLabel = (name) => /\("(.*)"\)$/.exec(String(name))?.[1] ?? String(name);
+// Two taps of the two SDKs at most this far apart are one touch. Both
+// date a tap at the touch, and the compare runs showed them 1 ms apart.
+const SAME_TOUCH_MS = 50;
+
+/**
+ * The touches that the app got in a launch, by label. CI records the taps
+ * that it made, but AXe at times gave the app one touch more than CI
+ * recorded (an attempt that failed after it tapped, then a retry), and
+ * both SDKs reported that touch at the same time. A touch that both SDKs
+ * report is a touch that the app got: each label counts the larger of
+ * CI's taps and the touches that both SDKs report. A tap that only one
+ * SDK reports does not count.
+ */
+function touchesOf(ciTaps, oodleTaps, referenceTaps) {
+  const count = (list) => list.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map());
+  const shared = [];
+  const free = [...referenceTaps];
+  for (const t of oodleTaps) {
+    const i = free.findIndex((r) => r.label === t.label && Math.abs(r.ts - t.ts) <= SAME_TOUCH_MS);
+    if (i < 0) continue;
+    free.splice(i, 1);
+    shared.push(t.label);
+  }
+  const ci = count(ciTaps);
+  const both = count(shared);
+  const touches = [];
+  const unrecorded = [];
+  for (const label of new Set([...ci.keys(), ...both.keys()])) {
+    const n = Math.max(ci.get(label) ?? 0, both.get(label) ?? 0);
+    for (let k = 0; k < n; k++) touches.push(label);
+    for (let k = ci.get(label) ?? 0; k < n; k++) unrecorded.push(label);
+  }
+  return { touches, unrecorded };
+}
 if (!launches.length) {
   const names = new Set();
   for (const sdk of SDKS) {
@@ -203,12 +237,21 @@ for (const launch of launches) {
     // its Babel plugin, scripts/ci/create-fixture.sh) is reported against
     // the same taps, and does not fail the run. Both name a tap
     // Pressable ("<label>").
-    const truth = tally(tapsOf.get(launch));
-    const [oodleTaps, referenceTaps] = per((ev, sdk) =>
-      tally(ev.filter((e) => e.type === 'action' && e.action_type === 'tap').map((e) => tapLabel(e.name))),
+    // A touch that CI did not record, and both SDKs report, counts too
+    // (touchesOf); taps-unrecorded lists it.
+    const [oodleList, referenceList] = per((ev) =>
+      ev.filter((e) => e.type === 'action' && e.action_type === 'tap').map((e) => ({ label: tapLabel(e.name), ts: e.ts })),
     );
-    compare('taps', 'must', launch, oodleTaps, truth, oodleTaps === truth, ['Oodle', 'CI taps']);
-    compare('taps (reference)', 'info', launch, referenceTaps, truth, referenceTaps === truth, ['reference', 'CI taps']);
+    const { touches, unrecorded } = touchesOf(tapsOf.get(launch), oodleList, referenceList);
+    const truth = tally(touches);
+    const [oodleTaps, referenceTaps] = [oodleList, referenceList].map((list) => tally(list.map((t) => t.label)));
+    const ciTaps = tally(tapsOf.get(launch));
+    compare('taps', 'must', launch, oodleTaps, ciTaps, oodleTaps === truth, ['Oodle', 'CI taps']);
+    compare('taps (reference)', 'info', launch, referenceTaps, ciTaps, referenceTaps === truth, ['reference', 'CI taps']);
+    compare('taps-unrecorded', 'info', launch, tally(unrecorded) || '–', '–', unrecorded.length === 0, [
+      'touches that both SDKs report and CI did not record',
+      'expected',
+    ]);
   }
   check('screens', 'must', (ev) => [...new Set(lastViewUpdates(ev).map((v) => v.screen))].sort().join(', '));
   check('views', 'info', (ev) => lastViewUpdates(ev).length);

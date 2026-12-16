@@ -241,12 +241,13 @@ type Step = { kind: 'action' | 'error' | 'request'; name: string };
  * How a launch ends in the data of one SDK: `longTaskMs` is the long task
  * that it reported for the forced block (0: none), and `openViewMs` the
  * time of a last view that is still open (undefined: no such view).
+ * `tapAt` gives the time of each tap, in ms after t0.
  */
-type LaunchEnd = { longTaskMs?: number; openViewMs?: number; taps?: string[] };
+type LaunchEnd = { longTaskMs?: number; openViewMs?: number; taps?: string[]; tapAt?: number[] };
 
 /** One launch of a soak walk, as each SDK reports it. */
 function oodleLaunch(launch: string, session: string, steps: Step[], t0: number, end: LaunchEnd = {}) {
-  const { longTaskMs = 380, openViewMs, taps = [] } = end;
+  const { longTaskMs = 380, openViewMs, taps = [], tapAt = [] } = end;
   let n = 0;
   const base = (viewId = `${session}-v`) => ({ log_record_uid: `${session}-${n++}`, session_id: session, view_id: viewId, app_screen_name: 'Home', timestamp: new Date(t0 + n * 100).toISOString() });
   const view = (seq: number, active: boolean) => ({ ...base(), event_type: 'view', view_update_seq: seq, view_is_new: seq === 1 ? 1 : 0, view_is_active: active ? 1 : 0, view_time_spent_ms: seq * 2000 });
@@ -257,7 +258,11 @@ function oodleLaunch(launch: string, session: string, steps: Step[], t0: number,
     if (s.kind === 'request') events.push({ ...base(), event_type: 'resource', url_full: `${API}/${s.name}` });
   }
   // Oodle names a tap after the element and its label.
-  for (const t of taps) events.push({ ...base(), event_type: 'action', action_type: 'tap', action_name: `Pressable ("${t}")` });
+  taps.forEach((t, i) => {
+    const e = { ...base(), event_type: 'action', action_type: 'tap', action_name: `Pressable ("${t}")` };
+    if (tapAt[i] !== undefined) e.timestamp = new Date(t0 + tapAt[i]).toISOString();
+    events.push(e);
+  });
   events.push({ ...base(), event_type: 'action', action_type: 'custom', action_name: `soak:long-task:${launch}` });
   if (longTaskMs) events.push({ ...base(), event_type: 'long_task', long_task_duration_ms: longTaskMs });
   events.push({ ...base(), event_type: 'action', action_type: 'custom', action_name: `soak:done:${launch}` }, view(2, false));
@@ -268,7 +273,7 @@ function oodleLaunch(launch: string, session: string, steps: Step[], t0: number,
 }
 
 function referenceLaunch(launch: string, session: string, steps: Step[], t0: number, end: LaunchEnd = {}) {
-  const { longTaskMs = 400, openViewMs, taps = [] } = end;
+  const { longTaskMs = 400, openViewMs, taps = [], tapAt = [] } = end;
   let n = 0;
   const base = () => ({ date: t0 + ++n * 100, session: { id: session }, view: { id: `${session}-v`, name: 'Home' } });
   const view = (version: number, active: boolean) => ({ ...base(), type: 'view', _dd: { document_version: version }, view: { id: `${session}-v`, name: 'Home', is_active: active, time_spent: version * 2e9 } });
@@ -279,7 +284,11 @@ function referenceLaunch(launch: string, session: string, steps: Step[], t0: num
     if (s.kind === 'error') events.push({ ...base(), type: 'error', error: { id: `${session}-e${n}`, source: 'custom', is_crash: false, message: s.name } });
     if (s.kind === 'request') events.push({ ...base(), type: 'resource', resource: { id: `${session}-r${n}`, url: `${API}/${s.name}?seed=1` } });
   }
-  for (const t of taps) events.push({ ...base(), type: 'action', action: { id: `${session}-t${n}`, type: 'tap', target: { name: `Pressable ("${t}")` } } });
+  taps.forEach((t, i) => {
+    const e = { ...base(), type: 'action', action: { id: `${session}-t${n}`, type: 'tap', target: { name: `Pressable ("${t}")` } } };
+    if (tapAt[i] !== undefined) e.date = t0 + tapAt[i];
+    events.push(e);
+  });
   events.push(action(`soak:long-task:${launch}`));
   // The reference SDK sends durations in nanoseconds.
   if (longTaskMs) events.push({ ...base(), type: 'long_task', long_task: { id: `${session}-l${n}`, duration: longTaskMs * 1e6 } });
@@ -650,14 +659,20 @@ describe('comparison scripts', () => {
   });
   // CI taps the app with a real touch and records its taps (soak.sh TAPS),
   // as the stand-in API records the requests.
-  async function tapRun(oodleTaps: string[], referenceTaps: string[], ciTaps = ['Orders', 'Home'], missed: string[] = []) {
+  async function tapRun(
+    oodleTaps: string[],
+    referenceTaps: string[],
+    ciTaps = ['Orders', 'Home'],
+    missed: string[] = [],
+    at: { oodle?: number[]; reference?: number[] } = {},
+  ) {
     const out = tmp();
     const c = await startCollector(out);
     const launch = 'soak-both-off-r1-1';
     const t0 = Date.now() - 5000;
     await c.scenario({ name: launch, provider: 'both' });
-    await c.oodle(oodleLaunch(launch, 'oo-1', STEPS, t0, { taps: oodleTaps }));
-    await c.reference(referenceLaunch(launch, 'ref-1', STEPS, t0, { taps: referenceTaps }));
+    await c.oodle(oodleLaunch(launch, 'oo-1', STEPS, t0, { taps: oodleTaps, tapAt: at.oodle }));
+    await c.reference(referenceLaunch(launch, 'ref-1', STEPS, t0, { taps: referenceTaps, tapAt: at.reference }));
     fs.writeFileSync(path.join(out, 'launches.ndjson'), launchRow('both', 1, 1, 900, { name: launch, order: 'oodle-first', fetch: 'native', taps: ciTaps, taps_missed: missed }) + '\n');
     return out;
   }
@@ -676,6 +691,42 @@ describe('comparison scripts', () => {
     const r = run('parity.mjs', out, '--replay', 'off');
     expect(r.stdout).toMatch(/FAIL taps: differs in 1 of 1 \(soak-both-off-r1-1 \(oodle-first \+ native fetch\): Oodle `Orders` \/ CI taps `Home, Orders`\)/);
     expect(r.stdout).toMatch(/diff taps \(reference\): differs in 1 of 1/);
+    expect(r.status).toBe(1);
+  });
+
+  // AXe at times gave the app one touch more than CI recorded, and both
+  // SDKs reported it at the same time (iOS compare runs).
+  it('counts a touch that both SDKs report at the same time, and CI did not record', async () => {
+    const out = await tapRun(['More', 'Home', 'Home'], ['More', 'Home', 'Home'], ['More', 'Home'], [], {
+      oodle: [1000, 5000, 9000],
+      reference: [1001, 5000, 9001],
+    });
+    const r = run('parity.mjs', out, '--replay', 'off');
+    expect(r.stdout).toMatch(/ok {3}taps: differs in 0 of 1/);
+    expect(r.stdout).toMatch(/diff taps-unrecorded: differs in 1 of 1 \(soak-both-off-r1-1 \(oodle-first \+ native fetch\): touches that both SDKs report and CI did not record `Home` \/ expected `–`\)/);
+    expect(r.status).toBe(0);
+  });
+
+  it('fails on a tap that only Oodle reports, or that the SDKs report at different times', async () => {
+    const only = await tapRun(['More', 'Home', 'Home'], ['More', 'Home'], ['More', 'Home'], [], { oodle: [1000, 5000, 9000], reference: [1000, 5000] });
+    expect(run('parity.mjs', only, '--replay', 'off').stdout).toMatch(/FAIL taps: differs in 1 of 1 .*Oodle `Home x2, More` \/ CI taps `Home, More`/);
+    const apart = await tapRun(['More', 'Home', 'Home'], ['More', 'Home', 'Home'], ['More', 'Home'], [], {
+      oodle: [1000, 5000, 9000],
+      reference: [1000, 5000, 9200],
+    });
+    const r = run('parity.mjs', apart, '--replay', 'off');
+    expect(r.stdout).toMatch(/FAIL taps: differs in 1 of 1/);
+    expect(r.status).toBe(1);
+  });
+
+  // The extra touch does not hide a tap that Oodle lost.
+  it('fails when Oodle lost a tap that CI made, also with a touch that CI did not record', async () => {
+    const out = await tapRun(['Orders', 'Orders'], ['Orders', 'Orders', 'Home'], ['Orders', 'Home'], [], {
+      oodle: [1000, 5000],
+      reference: [1000, 5000, 9000],
+    });
+    const r = run('parity.mjs', out, '--replay', 'off');
+    expect(r.stdout).toMatch(/FAIL taps: differs in 1 of 1 .*Oodle `Orders x2` \/ CI taps `Home, Orders`/);
     expect(r.status).toBe(1);
   });
 

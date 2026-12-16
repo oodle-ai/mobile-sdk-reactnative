@@ -158,13 +158,21 @@ else
   # when AXe is not installed or no element has the label. AXe reads the
   # accessibility tree, which can lack the element for a moment while the
   # app draws. One failed read must not fail the run, so the tap is tried
-  # three times, 2 s apart.
+  # three times, 2 s apart. Each attempt writes a line to stderr, with its
+  # exit code and time: in the compare runs the app at times got one touch
+  # more than CI recorded, and both SDKs reported it (parity.mjs).
   tap_label() {
     command -v axe > /dev/null || return 1
     [ -n "${SIM_UDID:-}" ] || SIM_UDID=$(sim_udid)
-    local attempt
+    local attempt rc from ms out
     for attempt in 1 2 3; do
-      axe tap --label "$1" --udid "$SIM_UDID" > /dev/null 2>&1 && return 0
+      from=$(python3 -I -c 'import time; print(int(time.time() * 1000))')
+      rc=0
+      out=$(axe tap --label "$1" --udid "$SIM_UDID" 2>&1) || rc=$?
+      ms=$(($(python3 -I -c 'import time; print(int(time.time() * 1000))') - from))
+      # The last line of AXe's output says why an attempt failed.
+      echo "tap $1: attempt $attempt, exit $rc, $ms ms${out:+: ${out##*$'\n'}}" >&2
+      [ "$rc" -eq 0 ] && return 0
       [ "$attempt" -lt 3 ] && sleep 2
     done
     return 1
