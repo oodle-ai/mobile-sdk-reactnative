@@ -30,6 +30,11 @@ const MAX_BATCH_ITEMS = 50;
 const MAX_BATCH_BYTES = 500_000;
 /** The longest time that a queued item is only in memory (scheduleQueuePersist). */
 const QUEUE_PERSIST_MS = 5000;
+/**
+ * The longest time that a user action is only in memory (persistQueueSoon).
+ * The actions just before a crash are the most useful ones.
+ */
+export const ACTION_PERSIST_MS = 500;
 const MAX_ITEM_BYTES = 256_000;
 /** Items held while consent is pending, per batch key. */
 const MAX_HELD_ITEMS = 1000;
@@ -118,6 +123,8 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let queuePersistTimer: ReturnType<typeof setTimeout> | null = null;
+/** When queuePersistTimer runs (Date.now() time). */
+let queuePersistAt = 0;
 /** True after this process wrote an outbox that it has not removed. */
 let outboxOnDisk = false;
 /** True when that outbox also holds items from the batch queues. */
@@ -309,11 +316,31 @@ export function upsert(
  */
 function scheduleQueuePersist() {
   const interval = getConfig()?.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
-  if (queuePersistTimer || interval <= QUEUE_PERSIST_MS) return;
+  if (interval <= QUEUE_PERSIST_MS) return;
+  persistQueueWithin(QUEUE_PERSIST_MS);
+}
+
+/**
+ * Writes the queue to the outbox within ACTION_PERSIST_MS. Call it after a
+ * user action: an app that ends in the foreground without warning (a
+ * native crash, the OS) then keeps the action and what came just after
+ * it (the next screen). The reference SDK writes each event to disk at
+ * once, and kept a tap that Oodle lost when the app was ended 2 s after
+ * it. This applies with any flush interval: a flush does not write the
+ * outbox unless it holds queued items.
+ */
+export function persistQueueSoon() {
+  persistQueueWithin(ACTION_PERSIST_MS);
+}
+
+function persistQueueWithin(ms: number) {
+  if (queuePersistTimer && queuePersistAt <= Date.now() + ms) return;
+  if (queuePersistTimer) clearTimeout(queuePersistTimer);
+  queuePersistAt = Date.now() + ms;
   queuePersistTimer = safeTimeout(() => {
     queuePersistTimer = null;
     if (hasQueuedItems()) persistOutbox();
-  }, QUEUE_PERSIST_MS);
+  }, ms);
 }
 
 function scheduleFlush() {

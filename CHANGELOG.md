@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Sending
+
+- A tap and the screen that it opens are written to the outbox within
+  500 ms. Before, queued events went to disk only after 5 s, or with the
+  flush, so an app that ended in the foreground without warning (a
+  native crash, the OS) lost the taps just before the end. The reference
+  SDK writes each event to disk at once, and kept a tap that Oodle lost
+  when the app was ended 2 s after it.
+
 ## 0.1.12
 
 ### iOS
