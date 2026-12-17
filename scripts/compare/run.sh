@@ -12,6 +12,9 @@
 #      does not run on XHR, as Expo's), then parity.mjs. Its result and
 #      the result of the crash part are the result of this script.
 #   2. cost: cost.sh (no SDK, Oodle, the reference SDK in turn), then cost.mjs.
+#   3. fields: fields.mjs compares what each event of the two SDKs holds,
+#      from the data of all parts (field-map.json). It is a report: it
+#      fails only when the script cannot run.
 # Each part has its own mock collector and output folder, so the data of
 # one does not mix with the other. The fixture must be built with this
 # branch (scripts/ci/create-fixture.sh), as CI builds it.
@@ -114,4 +117,5 @@ if [ "${LIVE:-0}" = 1 ]; then
     bash "$HERE/soak.sh" "$PLATFORM" "$OUT/check"
   stop_collector
 fi
+node "$HERE/fields.mjs" --out "$OUT" || status=1
 exit "$status"

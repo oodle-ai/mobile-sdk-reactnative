@@ -13,6 +13,8 @@ import { parseReferenceReplay, parseReferenceRum, parseEnvelope, parseMultipart 
 // @ts-expect-error: a plain JS module of the CI scripts.
 import { fromReference, lastViewUpdates } from '../scripts/compare/lib.mjs';
 import { jsThreadNodes, report as jsThreadReport, summarize } from '../scripts/compare/js-thread-profile.mjs';
+// @ts-expect-error: a plain JS module of the CI scripts.
+import { analyze, flatten, matchEntry } from '../scripts/compare/fields.mjs';
 
 const ROOT = path.resolve(__dirname, '..');
 const API = 'http://10.0.2.2:4319/api';
@@ -814,5 +816,122 @@ describe('js-thread-profile.mjs', () => {
     // The run loop frame holds every sample of the thread: not listed.
     expect(md).not.toContain('RCTJSThreadManager');
     expect(jsThreadReport(path.join(dir, 'none'))).toContain('No sample of the JS thread.');
+  });
+});
+
+describe('fields.mjs', () => {
+  const map = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/compare/field-map.json'), 'utf8'));
+  const collectorFields = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/collector-fields.json'), 'utf8'));
+  const tmp = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'oodle-fields-'));
+    dirs.push(d);
+    return d;
+  };
+  const write = (dir: string, file: string, rows: object[]) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, file), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  };
+
+  it('has a field map in which each entry has one meaning, each gap is used, and each Oodle field is a collector field', () => {
+    const used = new Set<string>();
+    for (const e of map.fields) {
+      expect([e.oodle, e.gap, e.ignore].filter((x) => x !== undefined), e.reference).toHaveLength(1);
+      if (e.gap) {
+        expect(map.gaps[e.gap], e.gap).toBeDefined();
+        used.add(e.gap);
+      }
+    }
+    expect(Object.keys(map.gaps).filter((g) => !used.has(g))).toEqual([]);
+    const stored = new Set(collectorFields.events);
+    const named = [...map.fields.flatMap((e: { oodle?: string[] }) => e.oodle ?? []), ...map.oodle_only.fields];
+    expect(named.filter((f: string) => !stored.has(f))).toEqual([]);
+  });
+
+  it('flattens an array of objects under [] and takes the longest match of the map', () => {
+    const f = flatten({ error: { threads: [{ name: 'main', stack: 'a' }], meta: { code_type: 'arm64' } }, tags: ['x'] });
+    expect([...f.keys()]).toEqual(['error.threads[]', 'error.threads[].name', 'error.threads[].stack', 'error.meta.code_type', 'tags']);
+    expect(matchEntry(map, 'error.threads[].stack', 'error').gap).toBe('crash-threads');
+    expect(matchEntry(map, '_dd.configuration.session_sample_rate', 'view').gap).toBe('sample-rates');
+    expect(matchEntry(map, '_dd.format_version', 'view').ignore).toBeDefined();
+    expect(matchEntry(map, 'action.id', 'action').oodle).toEqual(['action_id']);
+    expect(matchEntry(map, 'action.id', 'resource').gap).toBe('action-links');
+  });
+
+  const refBase = (os: string, session: string) => ({ os: { name: os }, session: { id: session }, date: 1, service: 'app' });
+  const oodleBase = (os: string, session: string) => ({ os_name: os, session_id: session, service_name: 'app', timestamp: 't', log_record_uid: 'u' });
+
+  it('reports gaps, fields that Oodle sends less often, crash detail and fields that the map does not name', () => {
+    const out = tmp();
+    // A run with both SDKs: an iOS crash, an Android NDK crash, requests.
+    write(path.join(out, 'both'), 'reference-events.ndjson', [
+      { ...refBase('iOS', 'r1'), type: 'view', view: { id: 'v1', name: 'Home', time_spent: 5, new_metric: 3 }, device: { total_ram: 4096 } },
+      { ...refBase('iOS', 'r1'), type: 'resource', resource: { url: 'u', size: 2 } },
+      {
+        ...refBase('iOS', 'r1'),
+        type: 'error',
+        error: { is_crash: true, source_type: 'ios', type: 'SIGSEGV', stack: '0 a\n1 b', threads: [{ crashed: true }, { crashed: false }], binary_images: [{ uuid: 'X' }] },
+      },
+      { ...refBase('Android', 'r2'), type: 'error', error: { is_crash: true, source_type: 'ndk', type: 'SIGSEGV', stack: '0 pc 1' } },
+    ]);
+    write(path.join(out, 'both'), 'events.ndjson', [
+      { ...oodleBase('iOS', 'o1'), event_type: 'view', view_id: 'v9', app_screen_name: 'Home', view_time_spent_ms: 5 },
+      { ...oodleBase('iOS', 'o1'), event_type: 'resource', url_full: 'u', http_response_body_size: 0 },
+      { ...oodleBase('iOS', 'o1'), event_type: 'error', error_source: 'native', error_is_crash: 1, exception_type: 'SIGSEGV', exception_stacktrace: '0 a\n1 b' },
+      { ...oodleBase('Android', 'o2'), event_type: 'error', error_source: 'native', error_is_crash: 1, exception_type: 'SIGSEGV', exception_stacktrace: '' },
+    ]);
+    const r = analyze(out, map);
+    const gap = (id: string) => r.gaps.find((g: { id: string }) => g.id === id);
+    expect(gap('device-hardware').fields).toEqual([{ path: 'device.total_ram', events: 1 }]);
+    expect(gap('crash-binary-images').fields.map((f: { path: string }) => f.path)).toContain('error.binary_images[].uuid');
+    expect(gap('warm-start').fields).toEqual([]);
+    // A size of 0 is a size that the SDK did not find, and an empty stack is no stack.
+    expect(r.less_often).toEqual([
+      expect.objectContaining({ platform: 'iOS', type: 'resource', reference: 'resource.size', reference_share: '1/1', oodle_share: '0/1' }),
+      expect.objectContaining({ platform: 'Android', type: 'error', reference: 'error.stack', reference_share: '1/1', oodle_share: '0/1' }),
+    ]);
+    expect(r.crashes.iOS['native crash']).toEqual({
+      oodle: { reports: 1, with_stack: 1, median_stack_lines: 2, with_threads: null, with_images: null },
+      reference: { reports: 1, with_stack: 1, median_stack_lines: 2, with_threads: 1, with_images: 1 },
+    });
+    expect(r.crashes.Android['native signal (NDK)'].oodle.with_stack).toBe(0);
+    expect(r.unclassified).toEqual([{ path: 'view.new_metric', types: ['view'], events: 1, example: 3 }]);
+  });
+
+  it('counts crashes and long tasks only in launches with both SDKs', () => {
+    const out = tmp();
+    // A launch of the reference SDK alone, next to one with both.
+    write(out, 'launches.ndjson', [
+      { name: 'soak-reference-on-r1-1', provider: 'reference' },
+      { name: 'soak-both-on-r1-2', provider: 'both' },
+    ]);
+    const scenario = (session: string, name: string) => ({ ...refBase('iOS', session), type: 'action', action: { type: 'custom', target: { name: `scenario:${name}` } } });
+    write(out, 'reference-events.ndjson', [
+      scenario('alone', 'soak-reference-on-r1-1'),
+      { ...refBase('iOS', 'alone'), type: 'long_task', long_task: { duration: 1 }, context: { 'long_task.target': 'javascript' } },
+      { ...refBase('iOS', 'alone'), type: 'error', error: { category: 'App Hang', is_crash: false, stack: 'x' } },
+      scenario('with', 'soak-both-on-r1-2'),
+      { ...refBase('iOS', 'with'), type: 'long_task', long_task: { duration: 1 } },
+    ]);
+    write(out, 'events.ndjson', [
+      { ...oodleBase('iOS', 'o'), event_type: 'action', action_name: 'scenario:soak-both-on-r1-2', action_type: 'custom' },
+      { ...oodleBase('iOS', 'o'), event_type: 'long_task', long_task_duration_ms: 400 },
+    ]);
+    const r = analyze(out, map);
+    expect(r.long_tasks).toEqual({ iOS: { reference: { main: 1 }, oodle: { js: 1 } } });
+    expect(r.crashes).toEqual({});
+  });
+
+  it('writes the report, and fails with --strict on a field that the map does not name', () => {
+    const out = tmp();
+    write(out, 'reference-events.ndjson', [{ ...refBase('iOS', 'r'), type: 'view', view: { id: 'v', brand_new: 1 } }]);
+    write(out, 'events.ndjson', [{ ...oodleBase('iOS', 'o'), event_type: 'view', view_id: 'v' }]);
+    const plain = run('fields.mjs', out);
+    expect(plain.status).toBe(0);
+    const md = fs.readFileSync(path.join(out, 'fields.md'), 'utf8');
+    expect(md).toContain('### Not classified (1)');
+    expect(md).toContain('`view.brand_new`');
+    const strict = run('fields.mjs', out, '--strict');
+    expect(strict.status).toBe(1);
+    expect(strict.stderr).toContain('1 reference fields are not in field-map.json');
   });
 });
