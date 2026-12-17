@@ -12,6 +12,9 @@ name: Compare with the reference SDK
 #   cost    no SDK, the reference SDK, and Oodle added next to it, in turn on
 #           the same walks (the second reporter runs with the last two): CPU,
 #           memory, start time, frames, bytes and requests of each.
+#   fields  what each event of the two SDKs holds: the fields that Oodle
+#           does not send (scripts/compare/field-map.json), crash detail,
+#           long tasks by thread. A report; it fails nothing.
 # The crash-reporters jobs run an Expo app with pinned versions of the
 # reference SDK and of a second crash reporter next to Oodle
 # (scripts/compare/crash-reporters.sh): crashes and blocks of the main

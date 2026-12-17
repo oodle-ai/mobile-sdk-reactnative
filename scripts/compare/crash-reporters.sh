@@ -16,6 +16,11 @@
 # Each case keeps the device log of both launches (device.log), with the
 # debug lines of the SDKs, to find why a report did not come.
 #
+# Then fields.mjs gives the detail of each SDK's reports (a stack, other
+# threads, binary images) and the fields that only one SDK sends.
+# FIELDS=0 leaves it out (js-fatal-trials.sh, which runs this script many
+# times).
+#
 # Each case installs the app again, so no SDK has data or a system exit
 # record of the case before, and has a mock collector and folder of its own.
 # The faults are real faults in the app's code. A signal sent from outside
@@ -196,8 +201,14 @@ run_again() {
 check() {
   node "$HERE/check-crash-reporters.mjs" --out "$OUT" "$@"
 }
+# A report, not a check: it fails only when the script cannot run.
+fields() {
+  [ "${FIELDS:-1}" = 1 ] || return 0
+  node "$HERE/fields.mjs" --out "$OUT"
+}
 
 if check --first; then
+  fields
   exit 0
 fi
 count=$(awk 'END { print NR }' "$OUT/failed-cases.txt")
@@ -211,4 +222,7 @@ if [ "$count" -gt 0 ] && [ "$count" -le "${MAX_RETRIES:-5}" ]; then
     run_again "$OUT/run-again.txt" "$attempt"
   done
 fi
-check
+status=0
+check || status=$?
+fields
+exit "$status"

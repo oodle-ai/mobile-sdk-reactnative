@@ -17,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 for i in $(seq 1 "$TRIALS"); do
   # The check of one trial fails on a lost report, which is what the
   # trials count, so its result does not stop them.
-  KINDS=js ORDERS="reference,second reference,oodle,second" GAP=0 MAX_RETRIES=0 \
+  KINDS=js ORDERS="reference,second reference,oodle,second" GAP=0 MAX_RETRIES=0 FIELDS=0 \
     bash "$HERE/crash-reporters.sh" "$PLATFORM" "$APP" "$OUT/trial-$i" > "$OUT/trial-$i.log" 2>&1 || true
   # The device logs are large, and the counts do not need them.
   find "$OUT/trial-$i" -name device.log -delete

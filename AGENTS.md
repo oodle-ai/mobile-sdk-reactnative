@@ -370,6 +370,18 @@ and replay, so one build serves every run.
   Each request that reaches the stand-in API with a sampled `traceparent`
   must have its trace on Oodle's resource (`traced-requests`) and an Oodle
   client span with its ids on the session of the launch (`client-spans`).
+- Fields: parity compares the events; `fields.mjs` compares what each
+  event holds, after `run.sh` and `crash-reporters.sh`. `field-map.json`
+  gives each field of the reference SDK the Oodle fields with the same
+  data, a gap (with a priority), or the reason that Oodle needs none. The
+  report gives the gaps seen in the run, the mapped fields that Oodle has
+  on less than half as many views or events (a size of 0, an empty
+  stack), the detail of each kind of crash and hang (a stack, other
+  threads, binary images), and long tasks by thread; crashes and long
+  tasks count only launches with both SDKs. It fails nothing. A reference
+  field that the map does not name is in its "Not classified" table: add
+  an entry for it. When Oodle sends the data of a gap, change its entries
+  to `oodle`.
 - Cost: no SDK, the reference SDK, and Oodle added next to it (`none
   reference both`, the default of the workflow; `oodle` measures Oodle
   alone) in turn, on the same walks
