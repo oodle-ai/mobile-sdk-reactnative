@@ -8,16 +8,12 @@ set -euo pipefail
 TARBALL="$(cd "$(dirname "${1:?SDK tarball}")" && pwd)/$(basename "$1")"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/oodle-crash-fixture"
-# shellcheck source=retry.sh
-source "$REPO/scripts/ci/retry.sh"
-
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd "$WORK"
-init_app() {
-  rm -rf app && npx --yes create-expo-app@5.0.0 app --template blank-typescript@sdk-57 --no-install
-}
-retry init_app
+# The workflow step runs this script again when a download fails
+# (nick-fields/retry): it starts again from an empty $WORK.
+npx --yes create-expo-app@5.0.0 app --template blank-typescript@sdk-57 --no-install
 cd app
 node -e '
   const fs = require("fs");
@@ -33,7 +29,7 @@ node -e '
   });
   fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
 ' "$TARBALL"
-retry npm install --no-audit --no-fund
+npm install --no-audit --no-fund
 cp -R "$REPO/fixtures/crash-reporters/." .
 npx tsc --noEmit
 SENTRY_DISABLE_AUTO_UPLOAD=true CI=1 npx expo prebuild --no-install
