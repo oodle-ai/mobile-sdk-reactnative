@@ -22,16 +22,12 @@ REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.11.0}"
 SECOND_REPORTER_VERSION="${SECOND_REPORTER_VERSION:-8.14.3}"
 TEMPLATE=blank-typescript@sdk-57
 if [ "$REACT_NATIVE" = latest ]; then TEMPLATE=blank-typescript@latest; fi
-# shellcheck source=retry.sh
-source "$REPO/scripts/ci/retry.sh"
-
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd "$WORK"
-init_app() {
-  rm -rf OodleExample && npx --yes create-expo-app@5.0.0 OodleExample --template "$TEMPLATE" --no-install
-}
-retry init_app
+# The workflow step runs this script again when a download fails
+# (nick-fields/retry): it starts again from an empty $WORK.
+npx --yes create-expo-app@5.0.0 OodleExample --template "$TEMPLATE" --no-install
 cd OodleExample
 # The Expo plugin of the reference SDK has the major version of the Expo
 # SDK, not the version of the reference SDK. With the latest React Native,
@@ -54,7 +50,7 @@ node -e '
   Object.assign((p.devDependencies ??= {}), { "babel-preset-expo": pinned ? "~57.0.0" : "latest" });
   fs.writeFileSync("package.json", JSON.stringify(p, null, 2));
 ' "$TARBALL" "$REACT_NATIVE" "$REFERENCE_SDK_VERSION" "$SECOND_REPORTER_VERSION"
-retry npm install --no-audit --no-fund
+npm install --no-audit --no-fund
 
 # The app of the bare fixture, then the files that the Expo app changes.
 # Its Android files go in after prebuild, which creates the folder.

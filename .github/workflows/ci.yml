@@ -25,7 +25,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: scripts/ci/retry.sh pnpm install --frozen-lockfile
+      - name: Install packages
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
@@ -62,7 +68,13 @@ jobs:
           distribution: zulu
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - run: scripts/ci/create-fixture.sh "${{ matrix.react-native }}" oodle-ai-mobile-sdk-reactnative-*.tgz both
+      - name: Create the fixture
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: scripts/ci/create-fixture.sh "${{ matrix.react-native }}" oodle-ai-mobile-sdk-reactnative-*.tgz both
       # Gradle installs the NDK while it configures the projects, and a
       # damaged download fails the build (a broken NDK zip in compare run
       # 50106566166). The configuration thus runs first, and again when it
@@ -72,7 +84,7 @@ jobs:
         with:
           timeout_minutes: 15
           max_attempts: 3
-          retry_wait_seconds: 30
+          retry_wait_seconds: 60
           command: cd "${{ env.FIXTURE_DIR }}/android" && ./gradlew help -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Build release APK
         working-directory: ${{ env.FIXTURE_DIR }}/android
@@ -134,7 +146,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - run: scripts/ci/create-fixture.sh "${{ matrix.react-native }}" oodle-ai-mobile-sdk-reactnative-*.tgz both
+      - name: Create the fixture
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: scripts/ci/create-fixture.sh "${{ matrix.react-native }}" oodle-ai-mobile-sdk-reactnative-*.tgz both
       # React Native before 0.81 has no prebuilt core, so the build
       # compiles it from source. ccache keeps the compiled objects between
       # runs. xcodebuild starts it as C_COMPILER_LAUNCHER. Do not set
@@ -143,12 +161,23 @@ jobs:
       - name: Install ccache
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: command -v ccache || scripts/ci/retry.sh brew install ccache
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: command -v ccache || brew install ccache
       - name: Install pods
-        working-directory: ${{ env.FIXTURE_DIR }}/ios
-        run: |
-          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
-          "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            cd "${{ env.FIXTURE_DIR }}/ios"
+            bundle install
+            bundle exec pod install
       # The fixture is outside the workspace, so hashFiles cannot read
       # its Podfile.lock.
       - name: Make the ccache key

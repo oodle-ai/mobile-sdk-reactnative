@@ -155,10 +155,16 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # scripts/ci/retry.sh runs the steps that download dependencies
-      # again when they fail: a slow or unavailable package server must
-      # not fail the daily run.
-      - run: scripts/ci/retry.sh pnpm install --frozen-lockfile
+      # nick-fields/retry runs the steps that download dependencies again
+      # when they fail: a slow or unavailable package server must not fail
+      # the daily run.
+      - name: Install packages
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: npm pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,12 +208,18 @@ jobs:
           REFERENCE_PROBE_CLIENT_TOKEN: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_CLIENT_TOKEN || '' }}
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
           SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
-        run: |
-          if [ "$FIXTURE" = fieldwork-expo ]; then
-            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
-          else
-            scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
-          fi
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            if [ "$FIXTURE" = fieldwork-expo ]; then
+              scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            else
+              scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+            fi
       # Gradle installs the NDK while it configures the projects, and a
       # damaged download fails the build (a broken NDK zip in compare run
       # 50106566166). The configuration thus runs first, and again when it
@@ -217,7 +229,7 @@ jobs:
         with:
           timeout_minutes: 15
           max_attempts: 3
-          retry_wait_seconds: 30
+          retry_wait_seconds: 60
           command: cd "${{ env.FIXTURE_DIR }}/android" && ./gradlew help -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Build release APK
         working-directory: ${{ env.FIXTURE_DIR }}/android
@@ -306,12 +318,18 @@ jobs:
           REFERENCE_PROBE_CLIENT_TOKEN: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_CLIENT_TOKEN || '' }}
           REFERENCE_PROBE_SITE: ${{ inputs.live == 'on' && secrets.REFERENCE_PROBE_SITE || '' }}
           SECOND_REPORTER_DSN: ${{ inputs.live == 'on' && secrets.SECOND_REPORTER_DSN || '' }}
-        run: |
-          if [ "$FIXTURE" = fieldwork-expo ]; then
-            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
-          else
-            scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
-          fi
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            if [ "$FIXTURE" = fieldwork-expo ]; then
+              scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+            else
+              scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+            fi
       # The Expo app needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26 for the Expo app
         if: inputs.fixture != 'fieldwork'
@@ -319,19 +337,30 @@ jobs:
       - name: Install ccache
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: command -v ccache || scripts/ci/retry.sh brew install ccache
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: command -v ccache || brew install ccache
       - name: Install pods
-        working-directory: ${{ env.FIXTURE_DIR }}/ios
         # pod install downloads the prebuilt React Native core with no
-        # retry, so retry.sh runs pod install again. A finished download
+        # retry, so the step runs pod install again. A finished download
         # stays in ~/Library/Caches/ReactNative and is not downloaded again.
-        run: |
-          if [ -f Gemfile ] || [ -f ../Gemfile ]; then
-            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle install
-            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" bundle exec pod install
-          else
-            "$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install
-          fi
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            cd "${{ env.FIXTURE_DIR }}/ios"
+            if [ -f Gemfile ] || [ -f ../Gemfile ]; then
+              bundle install
+              bundle exec pod install
+            else
+              pod install
+            fi
       # Uses the compiled objects that ci.yml saves. This workflow does not
       # save its own.
       - name: Restore ccache
@@ -374,9 +403,15 @@ jobs:
       - name: Install AXe
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          scripts/ci/retry.sh brew install cameroncooke/axe/axe
-          command -v axe
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            brew install cameroncooke/axe/axe
+            command -v axe
       - name: Compare on the simulator
         run: bash scripts/compare/run.sh ios "$FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/OodleExample.app" "$RUNNER_TEMP/compare"
       # Did the reference SDK record replay? Its servers say, from one launch
@@ -428,17 +463,23 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Create the crash case app
-        run: |
-          if [ "$FIXTURE" = fieldwork-expo ]; then
-            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
-            {
-              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
-              echo "CRASH_APP_ID=com.oodleexample"
-              echo "CRASH_APP_PROCESS=OodleExample"
-            } >> "$GITHUB_ENV"
-          else
-            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
-          fi
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            if [ "$FIXTURE" = fieldwork-expo ]; then
+              scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+              {
+                echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+                echo "CRASH_APP_ID=com.oodleexample"
+                echo "CRASH_APP_PROCESS=OodleExample"
+              } >> "$GITHUB_ENV"
+            else
+              scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+            fi
       # Gradle installs the NDK while it configures the projects, and a
       # damaged download fails the build (a broken NDK zip in compare run
       # 50106566166). The configuration thus runs first, and again when it
@@ -448,7 +489,7 @@ jobs:
         with:
           timeout_minutes: 15
           max_attempts: 3
-          retry_wait_seconds: 30
+          retry_wait_seconds: 60
           command: cd "${{ env.CRASH_FIXTURE_DIR }}/android" && ./gradlew help -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Build release APK
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/android
@@ -509,20 +550,33 @@ jobs:
       - name: Select Xcode 26
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Create the crash case app
-        run: |
-          if [ "$FIXTURE" = fieldwork-expo ]; then
-            scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
-            {
-              echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
-              echo "CRASH_APP_ID=org.reactjs.native.example.OodleExample"
-              echo "CRASH_APP_PROCESS=OodleExample"
-            } >> "$GITHUB_ENV"
-          else
-            scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
-          fi
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            if [ "$FIXTURE" = fieldwork-expo ]; then
+              scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
+              {
+                echo "CRASH_FIXTURE_DIR=$RUNNER_TEMP/oodle-fixture/OodleExample"
+                echo "CRASH_APP_ID=org.reactjs.native.example.OodleExample"
+                echo "CRASH_APP_PROCESS=OodleExample"
+              } >> "$GITHUB_ENV"
+            else
+              scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
+            fi
       - name: Install pods
-        working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
-        run: '"$GITHUB_WORKSPACE/scripts/ci/retry.sh" pod install'
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            cd "${{ env.CRASH_FIXTURE_DIR }}/ios"
+            pod install
       - name: Build for the simulator
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/ios
         run: |
