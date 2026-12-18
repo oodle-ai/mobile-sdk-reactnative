@@ -419,7 +419,9 @@ in awk, `grep > /dev/null`), or read the output into a variable first.
 
 A run must not fail because a package server was slow or down for
 some minutes. Run each step that downloads dependencies (npm,
-pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. Do
+pnpm, Bundler, CocoaPods, Homebrew) through `scripts/ci/retry.sh`. The
+Android NDK downloads while Gradle configures the app, so a step before
+the build does only that, in the `nick-fields/retry` action. Do
 not retry a build or a check: its failure is real.
 
 The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the

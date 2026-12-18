@@ -208,6 +208,17 @@ jobs:
           else
             scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
           fi
+      # Gradle installs the NDK while it configures the projects, and a
+      # damaged download fails the build (a broken NDK zip in compare run
+      # 50106566166). The configuration thus runs first, and again when it
+      # fails.
+      - name: Download the Android dependencies
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: cd "${{ env.FIXTURE_DIR }}/android" && ./gradlew help -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Build release APK
         working-directory: ${{ env.FIXTURE_DIR }}/android
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
@@ -428,6 +439,17 @@ jobs:
           else
             scripts/ci/create-crash-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz
           fi
+      # Gradle installs the NDK while it configures the projects, and a
+      # damaged download fails the build (a broken NDK zip in compare run
+      # 50106566166). The configuration thus runs first, and again when it
+      # fails.
+      - name: Download the Android dependencies
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: cd "${{ env.CRASH_FIXTURE_DIR }}/android" && ./gradlew help -PreactNativeArchitectures=x86_64 --no-daemon
       - name: Build release APK
         working-directory: ${{ env.CRASH_FIXTURE_DIR }}/android
         env:
