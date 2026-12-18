@@ -417,15 +417,17 @@ SIGPIPE, the pipe fails with 141 and the script stops at random, after
 the work of an hour. Read all the input and keep the first match (`!n++`
 in awk, `grep > /dev/null`), or read the output into a variable first.
 
-A run must not fail because a package server was slow or down for
-some minutes. Run each step that downloads dependencies (npm, pnpm,
-Bundler, CocoaPods, Homebrew, the fixture scripts) in the
-`nick-fields/retry` action, with 3 attempts. The action runs a command
-with `bash -c`, which goes on after a line that fails: a command of more
-than one statement starts with `set -eo pipefail`. The Android NDK
-downloads while Gradle configures the app, so a step before the build
-does only that (`./gradlew help`). Do not retry a build or a check: its
-failure is real.
+A run must not fail because a package server was slow or down for some
+minutes. Run each step that downloads dependencies (npm, pnpm, Bundler,
+CocoaPods, the fixture scripts, the macOS tools) in the
+`nick-fields/retry` action, with 3 attempts. The iOS jobs install ccache
+and AXe from their release builds, at the versions and checksums in
+`scripts/ci/macos-tools.sh`: Homebrew took up to 3 minutes for AXe. The
+action runs a command with `bash -c`, which goes on after a line that
+fails: a command of more than one statement starts with
+`set -eo pipefail`. The Android NDK downloads while Gradle configures
+the app, so a step before the build does only that (`./gradlew help`).
+Do not retry a build or a check: its failure is real.
 
 The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the
 default of the daily run and of a run on request, is the Fieldwork fixture

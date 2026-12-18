@@ -159,14 +159,12 @@ jobs:
       # USE_CCACHE: the React Native compiler wrapper that it turns on
       # runs plain clang under Xcode 16.
       - name: Install ccache
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
-          timeout_minutes: 10
+          timeout_minutes: 5
           max_attempts: 3
           retry_wait_seconds: 60
-          command: command -v ccache || brew install ccache
+          command: scripts/ci/macos-tools.sh ccache
       - name: Install pods
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
