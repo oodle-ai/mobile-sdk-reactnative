@@ -420,11 +420,12 @@ in awk, `grep > /dev/null`), or read the output into a variable first.
 A run must not fail because a package server was slow or down for
 some minutes. Run each step that downloads dependencies (npm, pnpm,
 Bundler, CocoaPods, Homebrew, the fixture scripts) in the
-`nick-fields/retry` action, with 3 attempts. A command of more lines
-starts with `set -eo pipefail`: the action does not stop at a failed
-line. The Android NDK downloads while Gradle configures the app, so a
-step before the build does only that (`./gradlew help`). Do not retry a
-build or a check: its failure is real.
+`nick-fields/retry` action, with 3 attempts. The action runs a command
+with `bash -c`, which goes on after a line that fails: a command of more
+than one statement starts with `set -eo pipefail`. The Android NDK
+downloads while Gradle configures the app, so a step before the build
+does only that (`./gradlew help`). Do not retry a build or a check: its
+failure is real.
 
 The `fixture` input of the workflow chooses the app. `fieldwork-expo`, the
 default of the daily run and of a run on request, is the Fieldwork fixture

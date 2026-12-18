@@ -214,7 +214,6 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 60
           command: |
-            set -eo pipefail
             if [ "$FIXTURE" = fieldwork-expo ]; then
               scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
             else
@@ -324,7 +323,6 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 60
           command: |
-            set -eo pipefail
             if [ "$FIXTURE" = fieldwork-expo ]; then
               scripts/ci/create-expo-fixture.sh oodle-ai-mobile-sdk-reactnative-*.tgz both
             else
