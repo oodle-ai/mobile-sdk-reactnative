@@ -471,6 +471,9 @@ their Expo plugins, and the reference SDK's plugin needs its v3.
   no replay, so 2.x needs rum-only. 2.14.0 does not compile for iOS on
   React Native 0.86 (its Swift header uses `RCTPromiseResolveBlock`,
   which 0.86 no longer gives it); run it with `react_native: 0.79.7`.
+  On Android, v2 ignores `_dd.needsClearTextHttp` and so sends nothing
+  to the plain HTTP mock collector; `create-fixture.sh` adds the v3
+  check to its Kotlin (`allow-reference-v2-clear-text.mjs`).
 - Without the Babel plugin, v3 records no tap. Its `taps (reference)`
   row is then empty, which is the app's real state, not a fault.
 - `walk: actions` makes the soak walk mostly custom actions, with few

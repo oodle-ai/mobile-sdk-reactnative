@@ -64,6 +64,9 @@ npm install --no-audit --no-fund "$TARBALL" "${REFERENCE_PACKAGES[@]}" \
 cp -R "$REPO/fixtures/fieldwork/." .
 if [ "$REFERENCE_V2" = 1 ]; then
   cp -R "$REPO/fixtures/fieldwork-reference-v2/." .
+  # On Android, version 2 sends nothing to the plain HTTP mock collector
+  # without this change: see the script.
+  node "$REPO/scripts/ci/allow-reference-v2-clear-text.mjs" .
 fi
 # The second reporter's own file replaces the one that starts none.
 if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then
