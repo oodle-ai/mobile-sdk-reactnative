@@ -21,6 +21,17 @@ REACT_NATIVE="${FIXTURE_REACT_NATIVE:-0.86.3}"
 REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.11.0}"
 SECOND_REPORTER_VERSION="${SECOND_REPORTER_VERSION:-8.14.3}"
 TEMPLATE=blank-typescript@sdk-57
+# The Expo app sets up the reference SDK and the second reporter through
+# their Expo plugins (fixtures/fieldwork-expo/app.json), and the
+# reference SDK's plugin needs its v3. The setups without them run on the
+# bare fixture (create-fixture.sh).
+case "$REFERENCE_SDK_VERSION" in
+  2.*) echo "The Expo fixture needs the reference SDK v3, not $REFERENCE_SDK_VERSION: use the fieldwork fixture" >&2; exit 1 ;;
+esac
+if [ "${REFERENCE_SETUP:-demo}" != demo ] || [ "$SECOND_REPORTER_VERSION" = none ]; then
+  echo "The Expo fixture has only the demo setup with the second reporter: use the fieldwork fixture" >&2
+  exit 1
+fi
 if [ "$REACT_NATIVE" = latest ]; then TEMPLATE=blank-typescript@latest; fi
 rm -rf "$WORK"
 mkdir -p "$WORK"

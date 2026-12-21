@@ -7,9 +7,14 @@
 #
 # Usage: create-fixture.sh <react-native version> <sdk tarball> [none|oodle|reference|both]
 # REFERENCE_SDK_VERSION sets another version of the reference SDK (also
-# `latest`). SECOND_REPORTER_VERSION adds the second crash reporter, as in
-# the Expo fixture (the compare runs set it, CI does not). The environment
-# can send the SDKs to their real servers: see write-fixture-env.mjs.
+# `latest`). A 2.x version needs REFERENCE_SETUP=rum-only, and takes the
+# v2 adapter of fixtures/fieldwork-reference-v2. SECOND_REPORTER_VERSION
+# adds the second crash reporter, as in the Expo fixture (the compare runs
+# set it, CI does not); `none` adds none. REFERENCE_SETUP=rum-only
+# installs neither the session replay nor the Babel plugin of the
+# reference SDK that the app does not use (v3 needs the replay package for
+# its adapter). The environment can send the SDKs to their real servers:
+# see write-fixture-env.mjs.
 set -euo pipefail
 
 RN_VERSION="${1:?React Native version}"
@@ -19,6 +24,23 @@ PROVIDER="${3:-both}"
 REFERENCE_SDK_VERSION="${REFERENCE_SDK_VERSION:-3.12.0}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${RUNNER_TEMP:-/tmp}/oodle-fixture"
+SECOND_REPORTER_VERSION="${SECOND_REPORTER_VERSION:-}"
+if [ "$SECOND_REPORTER_VERSION" = none ]; then SECOND_REPORTER_VERSION=""; fi
+RUM_ONLY=0
+if [ "${REFERENCE_SETUP:-demo}" = rum-only ]; then RUM_ONLY=1; fi
+REFERENCE_V2=0
+case "$REFERENCE_SDK_VERSION" in 2.*) REFERENCE_V2=1 ;; esac
+if [ "$REFERENCE_V2" = 1 ] && [ "$RUM_ONLY" = 0 ]; then
+  echo "The reference SDK $REFERENCE_SDK_VERSION needs REFERENCE_SETUP=rum-only: its v2 adapter has no session replay" >&2
+  exit 1
+fi
+REFERENCE_PACKAGES=("@datadog/mobile-react-native@$REFERENCE_SDK_VERSION")
+if [ "$REFERENCE_V2" = 0 ]; then
+  REFERENCE_PACKAGES+=("@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION")
+fi
+if [ "$RUM_ONLY" = 0 ]; then
+  REFERENCE_PACKAGES+=("@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION")
+fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK"
@@ -35,14 +57,14 @@ REACT_NATIVE_CLI_VERSION="21.0.0"
 npx --yes "@react-native-community/cli@$REACT_NATIVE_CLI_VERSION" init OodleExample \
   --version "$RN_VERSION" --skip-git-init --install-pods false --pm npm
 cd OodleExample
-npm install --no-audit --no-fund "$TARBALL" \
-  "@datadog/mobile-react-native@$REFERENCE_SDK_VERSION" \
-  "@datadog/mobile-react-native-session-replay@$REFERENCE_SDK_VERSION" \
-  "@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION" \
+npm install --no-audit --no-fund "$TARBALL" "${REFERENCE_PACKAGES[@]}" \
   ${SECOND_REPORTER_VERSION:+"@sentry/react-native@$SECOND_REPORTER_VERSION"}
 
 # fixtures/fieldwork has the paths of the app.
 cp -R "$REPO/fixtures/fieldwork/." .
+if [ "$REFERENCE_V2" = 1 ]; then
+  cp -R "$REPO/fixtures/fieldwork-reference-v2/." .
+fi
 # The second reporter's own file replaces the one that starts none.
 if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then
   cp "$REPO/fixtures/fieldwork-expo/src/telemetry/second.ts" src/telemetry/second.ts

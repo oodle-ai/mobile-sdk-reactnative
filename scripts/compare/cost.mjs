@@ -292,8 +292,18 @@ if (framesReset) {
   );
 }
 // An SDK that sent no replay in launches with replay on did no replay
-// work, so its numbers there are not comparable with the other SDK's.
+// work, so its numbers there are not comparable with the other SDK's. In
+// the rum-only setup the reference SDK has no replay by design: there,
+// replay on is Oodle's replay, added to an app without one.
+const rumOnly = process.env.REFERENCE_SETUP === 'rum-only';
+if (rumOnly) {
+  lines.push(
+    '',
+    '**Reference setup: rum-only.** The reference SDK runs without session replay in every row; replay on and off are Oodle\'s.',
+  );
+}
 for (const r of rows) {
+  if (rumOnly && r.provider === 'reference') continue;
   if (!live && r.provider !== 'none' && r.replay === 'on' && !r.replay_kb) {
     lines.push(
       '',

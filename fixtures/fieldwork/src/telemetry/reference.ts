@@ -24,6 +24,8 @@ import {
   referenceConfig,
   referenceOwnServers,
   referenceProbe,
+  RUM_ONLY_TRACE_SAMPLE_RATE,
+  rumOnlyReference,
   shippedSettings,
 } from '../config';
 import type { Telemetry } from './types';
@@ -70,6 +72,22 @@ const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
 // handler, crash handlers, session replay and native vitals.
 export const reference: Telemetry = {
   async initialize(consent, replay = true) {
+    // The settings of the Fieldwork One demo.
+    const demoSettings = {
+      ...(referenceAppHangSeconds ? { appHangThreshold: referenceAppHangSeconds } : {}),
+      // A crash case leaves the SDK's own default, as apps do.
+      ...(crashCase ? {} : { trackNonFatalAnrs: true }),
+      trackFrustrations: true,
+      longTaskThresholdMs: 200,
+    };
+    // An app that uses only the RUM of the reference SDK: its defaults
+    // (no iOS app hangs, no JS long tasks), with native view tracking.
+    // Its tracing default went from 20% to 100% in its v3.0.0; the app is
+    // on the older default, and Oodle traces at the same rate.
+    const rumOnlySettings = {
+      nativeViewTracking: true,
+      resourceTraceSampleRate: RUM_ONLY_TRACE_SAMPLE_RATE,
+    };
     const config = new CoreConfiguration(
       referenceConfig.clientToken,
       referenceConfig.env,
@@ -101,16 +119,13 @@ export const reference: Telemetry = {
             { match: apiHost, propagatorTypes: [PropagatorType.DATADOG, PropagatorType.TRACECONTEXT] },
           ],
           nativeCrashReportEnabled: true,
-          ...(referenceAppHangSeconds ? { appHangThreshold: referenceAppHangSeconds } : {}),
-          // A crash case leaves the SDK's own default, as apps do.
-          ...(crashCase ? {} : { trackNonFatalAnrs: true }),
-          trackFrustrations: true,
-          longTaskThresholdMs: 200,
+          ...(rumOnlyReference ? rumOnlySettings : demoSettings),
         },
       },
     );
     await DdSdkReactNative.initialize(config);
     enabled = true;
+    if (rumOnlyReference) return 'Reference SDK enabled (RUM only)';
     if (!replay) return 'Reference SDK enabled without replay';
     await SessionReplay.enable({
       replaySampleRate: 100,

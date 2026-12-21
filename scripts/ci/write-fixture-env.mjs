@@ -14,6 +14,8 @@
 // SECOND_REPORTER_NATIVE_CRASHES=off turns off the native crash reporting
 // of the second reporter. REFERENCE_APP_HANG is the time in seconds from
 // which the reference SDK reports an iOS app hang (default 2), or 0 for off.
+// REFERENCE_SETUP (demo or rum-only) and WALK (mixed or actions): see
+// ReferenceSetup and Walk in fixtures/fieldwork/src/config.ts.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -53,7 +55,17 @@ export function fixtureEnv(provider, env) {
   const text = env.REFERENCE_APP_HANG?.trim();
   if (text && !(Number(text) >= 0)) throw new Error(`REFERENCE_APP_HANG must be a number of seconds, not "${text}"`);
   const hang = text ? { referenceAppHang: Number(text) || null } : {};
-  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang };
+  const setup = choice(env, 'REFERENCE_SETUP', ['demo', 'rum-only'], 'referenceSetup');
+  const walk = choice(env, 'WALK', ['mixed', 'actions'], 'walk');
+  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang, ...setup, ...walk };
+}
+
+/** `{ [key]: value }` for an environment variable with one of `values`, or `{}` when it is not set. */
+function choice(env, name, values, key) {
+  const value = env[name]?.trim();
+  if (!value) return {};
+  if (!values.includes(value)) throw new Error(`${name} must be one of ${values.join(', ')}, not "${value}"`);
+  return { [key]: value };
 }
 
 // realpath: Node gives import.meta.url with symlinks resolved.

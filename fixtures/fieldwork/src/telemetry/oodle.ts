@@ -1,5 +1,5 @@
 import { OodleRum, OodleSessionReplay } from '@oodle-ai/mobile-sdk-reactnative';
-import { apiHost, oodleConfig, shippedSettings } from '../config';
+import { apiHost, oodleConfig, RUM_ONLY_TRACE_SAMPLE_RATE, rumOnlyReference, shippedSettings } from '../config';
 import type { Telemetry } from './types';
 
 let enabled = false;
@@ -18,6 +18,8 @@ export const oodle: Telemetry = {
       version: '1.0.0',
       trackingConsent: consent ? 'granted' : 'not-granted',
       allowedTracingUrls: [{ match: apiHost, propagators: ['tracecontext', 'datadog'] }],
+      // The rate of the reference SDK in the rum-only setup (src/config.ts).
+      ...(rumOnlyReference ? { traceSampleRate: RUM_ONLY_TRACE_SAMPLE_RATE } : {}),
       longTaskThresholdMs: 200,
       ...(shippedSettings() ? {} : { flushIntervalMs: 2000, verbosity: 'debug' as const }),
       tags: { 'demo.name': 'fieldwork-one', 'data.synthetic': true },

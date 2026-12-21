@@ -23,6 +23,8 @@ name: Compare with the reference SDK
 # fixture as an Expo app with the three SDKs, also for the crash cases) or
 # fieldwork (a new React Native app, with the crash cases on
 # fixtures/crash-reporters). The daily run uses fieldwork-expo.
+# `reference_setup`, `walk` and `second_reporter: none` make the app one
+# that uses only the RUM of the reference SDK (AGENTS.md).
 # Each job writes its reports to the job summary and keeps the collector
 # data as an artifact. It takes longer than CI, so it runs each day and
 # on request, not on each pull request.
@@ -70,10 +72,11 @@ on:
           - fieldwork
         default: fieldwork-expo
       react_native:
-        description: 'React Native version. On fieldwork-expo, 0.86.3 comes with Expo 57 and expo-datadog 57.0.0, and latest with the latest of both'
+        description: 'React Native version. On fieldwork-expo, 0.86.3 comes with Expo 57 and expo-datadog 57.0.0, and latest with the latest of both. 0.79.7 (the oldest that Oodle supports) is for fieldwork only: the reference SDK 2.14.0 does not compile for iOS on 0.86'
         type: choice
         options:
           - '0.86.3'
+          - '0.79.7'
           - latest
         default: '0.86.3'
       reference_sdk:
@@ -81,8 +84,23 @@ on:
         type: choice
         options:
           - '3.11.0'
+          - '2.14.0'
           - latest
         default: '3.11.0'
+      reference_setup:
+        description: 'How the app sets up the reference SDK: demo (replay, app hangs, Babel plugin), or rum-only (its RUM with its defaults and native views; no replay, so replay on and off are only Oodle''s; 20% of requests traced). rum-only, 2.x and second_reporter none need the fieldwork fixture'
+        type: choice
+        options:
+          - demo
+          - rum-only
+        default: demo
+      walk:
+        description: 'The steps of each walk: mixed (tabs, actions, errors, requests) or actions (mostly custom actions, few errors)'
+        type: choice
+        options:
+          - mixed
+          - actions
+        default: mixed
       reference_app_hang:
         description: iOS app hang reporting of the reference SDK, in seconds (0 for off)
         default: '2'
@@ -92,6 +110,7 @@ on:
         options:
           - '8.14.3'
           - latest
+          - none
         default: '8.14.3'
       second_native_crashes:
         description: Native crash reporting of the second reporter
@@ -117,7 +136,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
+  group: compare-${{ github.ref }}-${{ inputs.steps }}-${{ inputs.step_ms }}-${{ inputs.rows }}-${{ inputs.live }}-${{ inputs.endurance_min }}-${{ inputs.fixture }}-${{ inputs.react_native }}-${{ inputs.reference_sdk }}-${{ inputs.reference_setup }}-${{ inputs.walk }}-${{ inputs.reference_app_hang }}-${{ inputs.second_reporter }}-${{ inputs.second_native_crashes }}-${{ inputs.jobs }}-${{ inputs.crash_trials }}
   cancel-in-progress: true
 
 env:
@@ -138,15 +157,31 @@ env:
   REFERENCE_APP_HANG: ${{ inputs.reference_app_hang || '2' }}
   SECOND_REPORTER_VERSION: ${{ inputs.second_reporter || '8.14.3' }}
   SECOND_REPORTER_NATIVE_CRASHES: ${{ inputs.second_native_crashes || 'on' }}
+  REFERENCE_SETUP: ${{ inputs.reference_setup || 'demo' }}
+  WALK: ${{ inputs.walk || 'mixed' }}
   # The Expo app starts the SDKs as the apps that it stands for: the
-  # reference SDK, then Oodle, then the second reporter.
-  COST_ORDER: ${{ inputs.fixture != 'fieldwork' && 'reference-first' || '' }}
+  # reference SDK, then Oodle, then the second reporter. The rum-only
+  # setup stands for an app that has the reference SDK and adds Oodle, so
+  # it starts them in that order too.
+  COST_ORDER: ${{ (inputs.fixture != 'fieldwork' || inputs.reference_setup == 'rum-only') && 'reference-first' || '' }}
   SENTRY_DISABLE_AUTO_UPLOAD: 'true'
 
 jobs:
   sdk:
     runs-on: ubuntu-latest
     steps:
+      # The fixture scripts stop on these too, but only after the SDK build
+      # and in each job; this stops the run at once.
+      - name: Check the inputs
+        run: |
+          case "$REFERENCE_SDK_VERSION" in
+            2.*) if [ "$REFERENCE_SETUP" != rum-only ]; then echo "::error::reference_sdk $REFERENCE_SDK_VERSION needs reference_setup rum-only"; exit 1; fi ;;
+          esac
+          if [ "$FIXTURE" != fieldwork ]; then
+            case "$REFERENCE_SDK_VERSION:$REFERENCE_SETUP:$SECOND_REPORTER_VERSION:$FIXTURE_REACT_NATIVE" in
+              2.*|*:rum-only:*|*:none:*|*:0.79.7) echo "::error::reference_sdk 2.x, reference_setup rum-only, second_reporter none and react_native 0.79.7 need fixture fieldwork"; exit 1 ;;
+            esac
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

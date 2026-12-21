@@ -43,6 +43,9 @@ import {
 const out = outDir();
 const platform = opt('platform', 'android');
 const replay = opt('replay', 'on');
+// In the rum-only setup (REFERENCE_SETUP, fixtures/fieldwork/src/config.ts)
+// the app has no replay of the reference SDK, so only Oodle's follows --replay.
+const referenceReplay = process.env.REFERENCE_SETUP === 'rum-only' ? 'off' : replay;
 const strict = flag('strict');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const allowlist = JSON.parse(fs.readFileSync(path.join(here, 'parity-allowlist.json'), 'utf8'));
@@ -301,14 +304,18 @@ for (const launch of launches) {
   const fmt = (t) => screens.map((s) => `${s} ${Math.round((t[s] ?? 0) / 100) / 10}s`).join(', ');
   compare('time-spent', 'info', launch, fmt(oodleTime), fmt(referenceTime), close);
 
-  const [oodleReplay, referenceReplay] = SDKS.map((sdk) => replayBySession[sdk].get(session[sdk]) ?? []);
+  const [oodleReplay, referenceSegments] = SDKS.map((sdk) => replayBySession[sdk].get(session[sdk]) ?? []);
   // Each SDK against what the run expects: a replay with a full snapshot
   // when replay is on, and none when it is off. Each SDK has its own
   // check, so an allowlist entry for one SDK does not hide the other.
   const has = (segs) => (segs.length === 0 ? 'none' : segs.some((s) => s.full) ? 'full snapshot' : 'no full snapshot');
-  const expected = replay === 'on' ? 'full snapshot' : 'none';
+  const expect = (on) => (on === 'on' ? 'full snapshot' : 'none');
+  const [expected, referenceExpected] = [expect(replay), expect(referenceReplay)];
   compare('replay', 'must', launch, has(oodleReplay), expected, has(oodleReplay) === expected, ['Oodle', 'expected']);
-  compare('replay (reference)', 'must', launch, has(referenceReplay), expected, has(referenceReplay) === expected, ['reference', 'expected']);
+  compare('replay (reference)', 'must', launch, has(referenceSegments), referenceExpected, has(referenceSegments) === referenceExpected, [
+    'reference',
+    'expected',
+  ]);
 }
 
 // A tap that CI could not make (no tap tool, or no element with the
@@ -376,7 +383,7 @@ const variants = tally([...variantOf.values()]);
 const tapCount = [...tapsOf.values()].reduce((n, t) => n + t.length, 0);
 const runInfo = [variants, tapsOf.size ? `${tapCount} taps by CI` : ''].filter(Boolean).join('; ');
 const lines = [
-  `## RUM parity: Oodle and the reference SDK (${platform}, replay ${replay}, ${launches.length} launches${runInfo ? `: ${runInfo}` : ''})`,
+  `## RUM parity: Oodle and the reference SDK (${platform}, replay ${replay}${referenceReplay === replay ? '' : ' (Oodle only)'}, ${launches.length} launches${runInfo ? `: ${runInfo}` : ''})`,
   '',
   '| Check | Level | Result | Differs in | Example (Oodle / reference, unless named) |',
   '|---|---|---|---|---|',
