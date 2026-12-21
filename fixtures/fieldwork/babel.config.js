@@ -6,7 +6,13 @@
 // The plugin wraps the press handlers of Pressable and the Touchables at
 // build time, in every launch; with the reference SDK off, a wrapper only
 // calls the handler. It names a tap as Oodle does: Pressable ("Orders").
+//
+// The rum-only setup (src/config.ts) stands for an app without the
+// plugin, so its build has none. Its taps are then the ones that the
+// reference SDK finds without the plugin: on v3, none.
+const { referenceSetup } = require('./src/fixture-env.json');
+
 module.exports = {
   presets: ['module:@react-native/babel-preset'],
-  plugins: ['@datadog/mobile-react-native-babel-plugin'],
+  plugins: referenceSetup === 'rum-only' ? [] : ['@datadog/mobile-react-native-babel-plugin'],
 };

@@ -451,6 +451,32 @@ reporting of the second reporter off (default on), and
 `reference_app_hang` is the time in seconds of the iOS app hang reporting
 of the reference SDK in the Fieldwork apps (default 2; 0 for off).
 
+A run can also stand for an app that uses only the RUM of the reference
+SDK, with no second reporter: `reference_setup: rum-only`,
+`second_reporter: none`, and for an older app `reference_sdk: 2.14.0`.
+These need `fixture: fieldwork`; the Expo app sets up both SDKs through
+their Expo plugins, and the reference SDK's plugin needs its v3.
+
+- rum-only is the SDK's defaults with native view tracking, without
+  session replay or the Babel plugin, and with 20% of the requests traced
+  by both SDKs (`fixtures/fieldwork/src/config.ts`). Two SDKs that trace
+  at different rates put different headers on the same request, and the
+  trace checks of `parity.mjs` then fail.
+- With no replay of the reference SDK, `replay on` adds only Oodle's
+  replay: the run measures what Oodle adds, with and without its replay,
+  to an app that has none. `parity.mjs` expects no reference replay in
+  either leg, and `cost.mjs` says so above its tables.
+- The v2 API has no `CoreConfiguration`, so a 2.x build copies the
+  adapter of `fixtures/fieldwork-reference-v2` over the v3 one. It has
+  no replay, so 2.x needs rum-only. 2.14.0 does not compile for iOS on
+  React Native 0.86 (its Swift header uses `RCTPromiseResolveBlock`,
+  which 0.86 no longer gives it); run it with `react_native: 0.79.7`.
+- Without the Babel plugin, v3 records no tap. Its `taps (reference)`
+  row is then empty, which is the app's real state, not a fault.
+- `walk: actions` makes the soak walk mostly custom actions, with few
+  errors (`STEPS` in `fixtures/fieldwork/src/soak.ts`), as in an app that
+  reports its own events.
+
 The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults
 (`fixtures/crash-reporters/modules`), and the crash comes while its screen

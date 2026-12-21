@@ -1,5 +1,5 @@
 import { type Tab, wait } from './autopilot';
-import { apiUrl } from './config';
+import { apiUrl, walk, type Walk } from './config';
 import type { Scenario } from './scenario';
 import { telemetry } from './telemetry';
 import { startVitals } from './vitals';
@@ -22,6 +22,19 @@ function blockJsThread(ms: number) {
   }
 }
 
+/**
+ * The share of each kind of step, as the upper bound of its range of
+ * `next()`: a new tab, a custom action, a handled error, then an app
+ * request with the rest. `actions` is near the share of each in the RUM
+ * data of an app that reports its own events (a game): about two custom
+ * actions and less than one request for each view, and an error in about
+ * twenty views.
+ */
+const STEPS: Record<Walk, { tab: number; action: number; error: number }> = {
+  mixed: { tab: 0.4, action: 0.7, error: 0.8 },
+  actions: { tab: 0.25, action: 0.8, error: 0.815 },
+};
+
 /** A small seeded random number generator (mulberry32), so a seed always gives the same walk. */
 function random(seed: number): () => number {
   let a = seed >>> 0;
@@ -37,7 +50,8 @@ function random(seed: number): () => number {
 /**
  * One launch of the soak scenario (scripts/compare/soak.sh): a random walk
  * through the app from `seed`, with the same steps for every SDK. Each
- * step is a new tab, a custom action, a handled error or an app request.
+ * step is a new tab, a custom action, a handled error or an app request,
+ * in the shares of the build's walk (STEPS).
  * The names of actions and errors hold the step number, so
  * scripts/compare/parity.mjs can match what each SDK reported.
  *
@@ -52,6 +66,7 @@ export function runSoak(scenario: Scenario, go: (tab: Tab) => void): () => void 
   const { name, seed, steps, stepMs } = scenario;
   let stopped = false;
   const next = random(seed);
+  const share = STEPS[walk];
   void (async () => {
     // Let the first view reach the collector first.
     await wait(3000);
@@ -63,14 +78,14 @@ export function runSoak(scenario: Scenario, go: (tab: Tab) => void): () => void 
       await wait(stepMs / 2 + Math.floor(next() * stepMs));
       if (stopped) return;
       const r = next();
-      if (r < 0.4) {
+      if (r < share.tab) {
         const others = TABS.filter((t) => t !== tab);
         tab = others[Math.floor(next() * others.length)] ?? 'Home';
         go(tab);
         vitals?.navigated();
-      } else if (r < 0.7) {
+      } else if (r < share.action) {
         telemetry.action(`Soak action ${n}`, { step: n });
-      } else if (r < 0.8) {
+      } else if (r < share.error) {
         telemetry.error(new Error(`Soak error ${n}`), { step: n });
       } else {
         const sent = Date.now();

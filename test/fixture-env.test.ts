@@ -35,4 +35,18 @@ describe('fixture settings', () => {
   it('stops on an unknown provider', () => {
     expect(() => fixtureEnv('other', {})).toThrow('Unknown provider');
   });
+
+  it('writes the reference setup and the walk only when they are set', () => {
+    const env = fixtureEnv('both', { REFERENCE_SETUP: 'rum-only', WALK: 'actions' });
+    expect(env).toMatchObject({ referenceSetup: 'rum-only', walk: 'actions' });
+    expect(fixtureEnv('both', { REFERENCE_SETUP: ' ', WALK: '' })).not.toHaveProperty('referenceSetup');
+    expect(fixtureEnv('both', { WALK: '' })).not.toHaveProperty('walk');
+  });
+
+  it.each([
+    ['REFERENCE_SETUP', 'full'],
+    ['WALK', 'taps'],
+  ])('stops on an unknown %s', (name, value) => {
+    expect(() => fixtureEnv('both', { [name]: value })).toThrow(`${name} must be one of`);
+  });
 });

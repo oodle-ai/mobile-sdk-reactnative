@@ -28,9 +28,40 @@ const fixtureEnv = values as {
   secondNativeCrashes?: boolean;
   /** The DSN of the second crash reporter on its own servers (LIVE=1). */
   secondDsn?: string;
+  /** How the app sets up the reference SDK (REFERENCE_SETUP). Default `demo`. */
+  referenceSetup?: ReferenceSetup;
+  /** The kind of steps of a soak walk (WALK). Default `mixed`. */
+  walk?: Walk;
 };
 
 export const telemetryProvider = fixtureEnv.provider;
+
+/**
+ * `demo`: the reference SDK as the Fieldwork One demo sets it up, with
+ * session replay, iOS app hangs and its Babel plugin. `rum-only`: as an
+ * app that uses only its RUM, with the SDK's own defaults and its native
+ * view tracking, without replay or the Babel plugin, and with 20% of the
+ * requests traced. The comparison then measures what Oodle adds to such
+ * an app.
+ */
+export type ReferenceSetup = 'demo' | 'rum-only';
+export const referenceSetup: ReferenceSetup = fixtureEnv.referenceSetup ?? 'demo';
+export const rumOnlyReference = referenceSetup === 'rum-only';
+
+/**
+ * The share of the traced requests in the rum-only setup, for both SDKs:
+ * the default of the reference SDK before its v3.0.0. Both SDKs must trace
+ * at one rate, or they put different trace headers on the same requests.
+ */
+export const RUM_ONLY_TRACE_SAMPLE_RATE = 20;
+
+/**
+ * `mixed`: the steps of the Fieldwork One demo (tabs, actions, errors and
+ * requests). `actions`: mostly custom actions and few errors, as an app
+ * that reports its own events (a game reports its moves).
+ */
+export type Walk = 'mixed' | 'actions';
+export const walk: Walk = fixtureEnv.walk ?? 'mixed';
 
 /**
  * The upload and log settings of both SDKs. `ci` (the default): small,
