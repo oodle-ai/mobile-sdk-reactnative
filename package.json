@@ -1,6 +1,6 @@
 {
   "name": "@oodle-ai/mobile-sdk-reactnative",
-  "version": "0.1.13",
+  "version": "0.2.0",
   "description": "Oodle Real User Monitoring SDK for React Native",
   "keywords": [
     "react-native",
