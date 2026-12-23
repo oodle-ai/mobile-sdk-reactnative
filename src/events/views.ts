@@ -1,11 +1,11 @@
 import { getConfig } from '../core/config';
 import { saveLastContext, viewUrlFor } from '../core/context';
 import { uuid } from '../core/ids';
-import { getDeviceInfo, native, type NativeVitals } from '../core/native';
+import { getDeviceInfo, native, type AppLaunch, type NativeVitals } from '../core/native';
 import { getSession, isSessionExpired, peekSession } from '../core/session';
 import { attributesJSON, canRecord, emitViewUpdate, setViewCounter, type EventData } from './emit';
 import { releaseTap } from './held-tap';
-import { setCurrentViewInfo, type ViewInfo } from './view-state';
+import { cutViewRequests, networkSettledMs, newViewRequests, setCurrentViewInfo, takePressToView, type ViewInfo } from './view-state';
 import { isoTime } from '../core/clock';
 import { guard, safeFrame, safeInterval, safeTimeout } from '../core/guard';
 
@@ -14,7 +14,11 @@ const VIEW_REFRESH_MS = 30_000;
 /** A change in a view's counts is sent at most this often. */
 const UPDATE_THROTTLE_MS = 3000;
 /** A first view later than this after process start is not a cold start. */
-const COLD_START_WINDOW_MS = 60_000;
+const LAUNCH_WINDOW_MS = 60_000;
+/** How long a return that is a launch waits for the app to start the view of its new screen. */
+const REMOUNT_WAIT_MS = 5000;
+/** A view lists at most this many slow frames. Its rate counts all of them. */
+const MAX_SLOW_FRAMES = 100;
 
 interface VitalsAcc {
   durationMs: number;
@@ -27,6 +31,13 @@ interface VitalsAcc {
   memMax: number;
   cpuSum: number;
   cpuDuration: number;
+  jsSum: number;
+  jsDuration: number;
+  jsMin?: number;
+  jsMax: number;
+  slowMs: number;
+  /** [start from the start of the view, duration], in ms. */
+  slowFrames: Array<[number, number]>;
 }
 
 interface ActiveView extends ViewInfo {
@@ -41,12 +52,17 @@ interface ActiveView extends ViewInfo {
   loadingTimeMs?: number;
   appStartMs?: number;
   appStartType?: string;
+  prewarmed?: boolean;
+  savedState?: boolean;
   ttfdMs?: number;
   actionCount: number;
   errorCount: number;
   resourceCount: number;
   longTaskCount: number;
   frustrationCount: number;
+  crashCount: number;
+  /** The time from the press that opened this view. */
+  pressToViewMs?: number;
   vitals: VitalsAcc;
   /** When the app went to the background, while it is away. The time of the view stops there. */
   pausedAtMs?: number;
@@ -65,7 +81,11 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let throttleTimer: ReturnType<typeof setTimeout> | null = null;
 let firstViewSeen = false;
 let fullyDisplayedReported = false;
-let coldStart: { ms: number; viewId: string } | null = null;
+/** The launch that waits for its first view. */
+let launch: (AppLaunch & { shownAtMs?: number }) | null = null;
+let remountTimer: ReturnType<typeof setTimeout> | null = null;
+/** The start of the last launch that has its app start time, or 0. */
+let launchStartMs = 0;
 const startListeners: Array<(v: ViewInfo) => void> = [];
 
 function emptyVitals(): VitalsAcc {
@@ -79,6 +99,11 @@ function emptyVitals(): VitalsAcc {
     memMax: 0,
     cpuSum: 0,
     cpuDuration: 0,
+    jsSum: 0,
+    jsDuration: 0,
+    jsMax: 0,
+    slowMs: 0,
+    slowFrames: [],
   };
 }
 
@@ -86,7 +111,7 @@ export function onViewStart(fn: (v: ViewInfo) => void) {
   startListeners.push(fn);
 }
 
-function mergeVitals(acc: VitalsAcc, v: NativeVitals & { duration_ms?: number }) {
+function mergeVitals(acc: VitalsAcc, v: NativeVitals & { duration_ms?: number }, viewStartMs: number) {
   const d = typeof v.duration_ms === 'number' && v.duration_ms > 0 ? v.duration_ms : 0;
   if (d === 0) return;
   acc.durationMs += d;
@@ -106,15 +131,31 @@ function mergeVitals(acc: VitalsAcc, v: NativeVitals & { duration_ms?: number })
     acc.cpuSum += v.cpu_ms_per_sec * d;
     acc.cpuDuration += d;
   }
+  if (typeof v.js_refresh_rate_avg === 'number' && v.js_refresh_rate_avg > 0) {
+    acc.jsSum += v.js_refresh_rate_avg * d;
+    acc.jsDuration += d;
+  }
+  if (typeof v.js_refresh_rate_min === 'number' && v.js_refresh_rate_min > 0) {
+    acc.jsMin = Math.min(acc.jsMin ?? Infinity, v.js_refresh_rate_min);
+  }
+  if (typeof v.js_refresh_rate_max === 'number') acc.jsMax = Math.max(acc.jsMax, v.js_refresh_rate_max);
+  if (typeof v.slow_frame_ms === 'number') acc.slowMs += v.slow_frame_ms;
+  if (Array.isArray(v.slow_frames)) {
+    for (const f of v.slow_frames as unknown[]) {
+      if (acc.slowFrames.length >= MAX_SLOW_FRAMES) break;
+      if (!Array.isArray(f) || typeof f[0] !== 'number' || typeof f[1] !== 'number') continue;
+      acc.slowFrames.push([Math.max(0, Math.round(f[0] - viewStartMs)), Math.round(f[1])]);
+    }
+  }
 }
 
 function collectVitals() {
   if (!active || !getConfig()?.vitals) return;
-  mergeVitals(active.vitals, native.collectVitals());
+  mergeVitals(active.vitals, native.collectVitals(), active.startMs);
 }
 
-function vitalsFields(acc: VitalsAcc): Record<string, number> {
-  const out: Record<string, number> = {};
+function vitalsFields(acc: VitalsAcc): Record<string, number | string> {
+  const out: Record<string, number | string> = {};
   if (acc.durationMs <= 0) return out;
   if (acc.refreshSum > 0) out.refresh_rate_avg = round(acc.refreshSum / acc.durationMs, 1);
   if (acc.refreshMin !== undefined) out.refresh_rate_min = round(acc.refreshMin, 1);
@@ -123,6 +164,11 @@ function vitalsFields(acc: VitalsAcc): Record<string, number> {
   if (acc.memDuration > 0) out.memory_avg_bytes = Math.round(acc.memSum / acc.memDuration);
   if (acc.memMax > 0) out.memory_max_bytes = acc.memMax;
   if (acc.cpuDuration > 0) out.cpu_ms_per_sec = round(acc.cpuSum / acc.cpuDuration, 1);
+  if (acc.jsDuration > 0) out.js_refresh_rate_avg = round(acc.jsSum / acc.jsDuration, 1);
+  if (acc.jsMin !== undefined) out.js_refresh_rate_min = round(acc.jsMin, 1);
+  if (acc.jsMax > 0) out.js_refresh_rate_max = round(acc.jsMax, 1);
+  if (acc.slowMs > 0) out.view_slow_frames_rate = round((acc.slowMs * 1000) / acc.durationMs, 1);
+  if (acc.slowFrames.length > 0) out.view_slow_frames = JSON.stringify(acc.slowFrames);
   return out;
 }
 
@@ -147,6 +193,7 @@ function send(v: ActiveView, final: boolean) {
   v.seq++;
   const now = Date.now();
   const d = getDeviceInfo();
+  const config = getConfig();
   const data: Record<string, unknown> = {
     event_type: 'view',
     timestamp: isoTime(now),
@@ -162,15 +209,21 @@ function send(v: ActiveView, final: boolean) {
     view_resource_count: v.resourceCount,
     view_long_task_count: v.longTaskCount,
     view_frustration_count: v.frustrationCount,
+    view_crash_count: v.crashCount,
+    replay_sample_rate: config?.replay.sampleRate,
+    trace_sample_rate: config?.traceSampleRate,
     screen_width: Math.round(d.screenWidth),
     screen_height: Math.round(d.screenHeight),
     ...vitalsFields(v.vitals),
   };
   if (v.loadingTimeMs !== undefined) data.view_loading_time_ms = v.loadingTimeMs;
-  if (v.appStartMs !== undefined) {
-    data.app_start_ms = v.appStartMs;
-    data.app_start_type = v.appStartType;
-  }
+  if (v.pressToViewMs !== undefined) data.view_interaction_to_next_view_ms = v.pressToViewMs;
+  const settled = v.requests && networkSettledMs(v.requests, now);
+  if (settled !== undefined) data.view_network_settled_ms = settled;
+  if (v.appStartMs !== undefined) data.app_start_ms = v.appStartMs;
+  if (v.appStartType !== undefined) data.app_start_type = v.appStartType;
+  if (v.prewarmed) data.app_start_is_prewarmed = 1;
+  if (v.savedState) data.app_start_has_saved_state = 1;
   if (v.ttfdMs !== undefined) data.app_ttfd_ms = v.ttfdMs;
   const attrs = attributesJSON(v.attributes);
   if (attrs) data.event_attributes = attrs;
@@ -191,6 +244,7 @@ function countInView(data: EventData) {
       break;
     case 'error':
       active.errorCount++;
+      if (data.error_is_crash === 1) active.crashCount++;
       break;
     case 'resource':
       active.resourceCount++;
@@ -226,18 +280,76 @@ function stopRefreshTimer() {
   throttleTimer = null;
 }
 
-function measureColdStart(view: ActiveView) {
-  const processStart = getDeviceInfo().processStartMs;
-  if (!processStart || view.startMs - processStart > COLD_START_WINDOW_MS) return;
-  const done = () => {
-    const ms = Date.now() - processStart;
-    coldStart = { ms, viewId: view.id };
-    view.appStartMs = ms;
-    view.appStartType = 'cold';
+/**
+ * iOS started the process before the user opened the app. The time from
+ * the start of the process is not a launch that the user waited for, so
+ * native code gives no processStartMs and the view has no app_start_ms.
+ */
+function markPrewarmed(view: ActiveView) {
+  if (getDeviceInfo().prewarmed !== true) return;
+  view.appStartType = 'warm';
+  view.prewarmed = true;
+}
+
+/**
+ * Reads the launch that the next view measures. Android native code gives
+ * each launch, also one in a process that ran before. Where native code
+ * does not know (iOS, or native code older than this JS), the first view
+ * measures from the start of the process.
+ */
+function readLaunch() {
+  const next = native.takeLaunch();
+  if (next) launch = next;
+  if (next !== undefined || firstViewSeen) return;
+  const startMs = getDeviceInfo().processStartMs;
+  if (startMs) launch = { type: 'cold', startMs, savedState: false };
+}
+
+/** Gives the view the app start time of the launch that it is the first view of. */
+function measureLaunch(view: ActiveView) {
+  const l = launch;
+  launch = null;
+  if (!l || Date.now() - l.startMs > LAUNCH_WINDOW_MS) return;
+  // The app can report the full display of this launch too.
+  launchStartMs = 0;
+  fullyDisplayedReported = false;
+  const shown = (atMs: number) => {
+    launchStartMs = l.startMs;
+    view.appStartMs = atMs - l.startMs;
+    view.appStartType = l.type;
+    view.savedState = l.savedState;
     if (active === view) send(view, false);
   };
   // The frame after the first view's render is the first one the user sees.
-  safeFrame(done);
+  if (l.shownAtMs) shown(l.shownAtMs);
+  else safeFrame(() => shown(Date.now()));
+}
+
+/**
+ * The app came back with a new activity: React makes the screen again. The
+ * app is active before that, with an empty screen, so the view and its app
+ * start time wait for the startView of the new screen. An app that does
+ * not start a view then goes on with the screen that it left, from the
+ * first frame.
+ */
+function waitForRemount(l: NonNullable<typeof launch>) {
+  let frameAtMs = 0;
+  safeFrame(() => {
+    frameAtMs = Date.now();
+  });
+  stopRemountWait();
+  remountTimer = safeTimeout(() => {
+    remountTimer = null;
+    if (active || !paused) return;
+    if (launch === l) l.shownAtMs = frameAtMs || Date.now();
+    const { key, name, attributes } = paused;
+    startView(key, name, attributes);
+  }, REMOUNT_WAIT_MS);
+}
+
+function stopRemountWait() {
+  if (remountTimer) clearTimeout(remountTimer);
+  remountTimer = null;
 }
 
 export function startView(
@@ -247,8 +359,9 @@ export function startView(
   startMs = Date.now(),
 ) {
   if (!canRecord()) return;
+  if (active?.key === key) return;
+  const pressToViewMs = takePressToView(startMs);
   if (active) {
-    if (active.key === key) return;
     stopView(active.key);
   }
   // A tap that is still open belongs to the screen it was made on.
@@ -283,17 +396,22 @@ export function startView(
     longTaskCount: 0,
     awayMs: 0,
     frustrationCount: 0,
+    crashCount: 0,
+    requests: newViewRequests(startMs),
     vitals: emptyVitals(),
   };
+  // The first view of a launch follows no press in the app.
+  if (firstViewSeen) view.pressToViewMs = pressToViewMs;
   active = view;
   setCurrentViewInfo(view);
+  if (!firstViewSeen) markPrewarmed(view);
   send(view, false);
   saveLastContext();
   ensureRefreshTimer();
-  if (!firstViewSeen) {
-    firstViewSeen = true;
-    measureColdStart(view);
-  }
+  stopRemountWait();
+  readLaunch();
+  firstViewSeen = true;
+  measureLaunch(view);
   for (const fn of startListeners) {
     try {
       fn(view);
@@ -303,8 +421,16 @@ export function startView(
   }
 }
 
+let beforeViewEnd: (() => void) | null = null;
+
+/** Runs before a view ends: the events that wait in native code belong to it. */
+export function setBeforeViewEnd(fn: (() => void) | null) {
+  beforeViewEnd = fn;
+}
+
 export function stopView(key?: string) {
   releaseTap();
+  if (active && (key === undefined || active.key === key) && beforeViewEnd) guard(beforeViewEnd);
   if (!active && paused && (key === undefined || paused.key === key)) {
     const left = paused;
     paused = null;
@@ -333,10 +459,9 @@ export function reportViewLoaded(overwrite = false) {
 /** Time to full display: the app start until its first screen has its data. */
 export function reportAppFullyDisplayed() {
   if (fullyDisplayedReported) return;
-  const processStart = getDeviceInfo().processStartMs;
-  if (!processStart || !coldStart) return;
+  if (!launchStartMs) return;
   fullyDisplayedReported = true;
-  const ms = Date.now() - processStart;
+  const ms = Date.now() - launchStartMs;
   if (active) {
     active.ttfdMs = ms;
     send(active, false);
@@ -361,10 +486,12 @@ export function addViewAttributes(attrs: Record<string, unknown>) {
  * a view closed here and again later would count twice.
  */
 export function pauseViews() {
+  stopRemountWait();
   if (!active) return;
   const v = active;
   send(v, false);
   v.pausedAtMs = Date.now();
+  if (v.requests) cutViewRequests(v.requests);
   paused = v;
   active = null;
   stopRefreshTimer();
@@ -374,10 +501,22 @@ export function pauseViews() {
  * The app is back: the view it left goes on, with its id and start, as
  * the reference SDK does. Its time spent does not include the time away
  * (`timeSpentMs`). When the session ended while the app was away, a new view
- * starts, which starts the new session.
+ * starts, which starts the new session. A return that is a launch (Android
+ * had ended the activity) makes the screen again, so it is a new view too:
+ * the view that the app left can have the app start of an earlier launch.
  */
 export function resumeViews() {
-  if (!paused || active) return;
+  readLaunch();
+  if (active) {
+    // The view started before the app came to the screen.
+    measureLaunch(active);
+    return;
+  }
+  if (!paused) return;
+  if (launch) {
+    waitForRemount(launch);
+    return;
+  }
   const v = paused;
   paused = null;
   if (isSessionExpired() || peekSession()?.id !== v.sessionId) {
@@ -423,7 +562,10 @@ export function resetViews() {
   paused = null;
   firstViewSeen = false;
   fullyDisplayedReported = false;
-  coldStart = null;
+  stopRemountWait();
+  launch = null;
+  launchStartMs = 0;
+  beforeViewEnd = null;
   startListeners.length = 0;
   setCurrentViewInfo(null);
 }

@@ -14,6 +14,9 @@
 // uploads of the first run, so a retry must have run and must have the
 // crash: that tests the path of the retries.
 //
+// For the launches scenario (Android): the kind of each app start and the
+// time that it is measured from.
+//
 // For the offline scenario: each action made while offline arrives once,
 // after the app was killed and started again.
 //
@@ -40,14 +43,15 @@ const scenariosFile = path.join(out, 'scenarios.txt');
 const ran = fs.existsSync(scenariosFile) ? fs.readFileSync(scenariosFile, 'utf8').split('\n').filter(Boolean) : [];
 
 const GARBAGE = 'collector-garbage';
+const LAUNCHES = 'launches';
 const JS_FATAL_RETRY = 'js-fatal-retry';
 // Keep in sync with fixtures/fieldwork/src/scenario.ts.
 const isJsFatal = (name) => /^js-fatal(-retry(-\d+)?)?$/.test(name);
 const referenceCrash = (name) => /"is_crash"\s*:\s*true/.test(referenceBodies(name));
-const asked = opt('scenarios', 'js-fatal jvm-crash signal-crash offline collector-garbage').split(/\s+/);
+const asked = opt('scenarios', 'js-fatal jvm-crash signal-crash launches offline collector-garbage').split(/\s+/);
 const loseReferenceCrash = opt('lose-reference-crash', '0') === '1';
 // Android emulator images without root cannot run signal-crash.
-const required = ['js-fatal', 'offline', GARBAGE, platform === 'android' ? 'jvm-crash' : 'signal-crash'].filter((n) =>
+const required = ['js-fatal', 'offline', GARBAGE, ...(platform === 'android' ? ['jvm-crash', LAUNCHES] : ['signal-crash'])].filter((n) =>
   asked.includes(n),
 );
 for (const name of required) check(ran.includes(name), `scenario ${name} ran`);
@@ -59,6 +63,26 @@ function scenarioSession(name) {
   return armed[0]?.session_id;
 }
 
+/** The stack of a native crash, its other threads and, on iOS, the images that symbolicate it. */
+function checkCrashDetail(name, crash) {
+  const list = (field) => {
+    try {
+      return JSON.parse(crash?.[field] ?? '[]');
+    } catch {
+      return [];
+    }
+  };
+  const threads = list('error_threads');
+  const others = threads.filter((t) => !t.crashed && t.stack);
+  check(String(crash?.exception_stacktrace ?? '').trim() !== '', `scenario ${name}: the crash has a stack`);
+  check(threads.filter((t) => t.crashed).length === 1, `scenario ${name}: one thread of the crash is the crashed one`);
+  check(others.length > 0, `scenario ${name}: the crash has the stacks of other threads (${others.length})`);
+  if (platform === 'ios') {
+    const images = list('error_binary_images').filter((i) => i.uuid && i.load_address);
+    check(images.some((i) => i.is_system === false), `scenario ${name}: the crash has the binary image of the app (${images.length} images)`);
+  }
+}
+
 /** Reference SDK uploads made during a scenario run and the start after it. */
 const referenceBodies = (name) =>
   reference
@@ -66,7 +90,7 @@ const referenceBodies = (name) =>
     .map((u) => u.body)
     .join('\n');
 
-for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
+for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE && n !== LAUNCHES)) {
   const session = scenarioSession(name);
   if (!session) continue;
   const crashes = events.filter((e) => e.event_type === 'error' && e.error_is_crash === 1 && e.session_id === session);
@@ -80,6 +104,7 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
     );
   } else {
     check(crash?.error_source === 'native', `scenario ${name}: the crash comes from native code (${crash?.error_source})`);
+    checkCrashDetail(name, crash);
   }
   // A retry has no reference check of its own: it is part of the js-fatal check.
   if (isJsFatal(name) && name !== 'js-fatal') continue;
@@ -105,6 +130,39 @@ if (loseReferenceCrash && ran.includes('js-fatal')) {
   const droppedCrash = dropped.some((u) => /"is_crash"\s*:\s*true/.test(u.body));
   console.log(
     `info scenario js-fatal: the collector dropped ${dropped.length} reference SDK uploads of the first run, ${droppedCrash ? 'with' : 'without'} the crash`,
+  );
+}
+
+if (ran.includes(LAUNCHES)) {
+  /** The app starts on the sessions of a scenario: one for each view that has one, oldest first. */
+  const starts = (name) => {
+    // A new activity in the same process mounts the app again. The app
+    // then ends its session and starts one, and sends scenario:<name> again.
+    const armed = events.filter((e) => e.event_type === 'action' && e.action_name === `scenario:${name}`);
+    const sessions = new Set(armed.map((e) => e.session_id));
+    check(sessions.size > 0, `scenario ${name}: the app sent scenario:${name}`);
+    const byView = new Map();
+    for (const e of events) {
+      if (e.event_type === 'view' && sessions.has(e.session_id) && e.app_start_type) byView.set(e.view_id, e);
+    }
+    return [...byView.values()].sort((a, b) => String(a.view_start).localeCompare(String(b.view_start)));
+  };
+  const text = (list) => list.map((v) => `${v.app_start_type} ${v.app_start_ms} ms${v.app_start_has_saved_state ? ', saved state' : ''}`).join('; ') || 'none';
+  const cold = starts('launch-cold');
+  check(
+    cold.length === 2 && cold[0].app_start_type === 'cold' && cold[1].app_start_type === 'warm',
+    `scenario launch-cold: a cold start, then a warm one of a new activity (${text(cold)})`,
+  );
+  const restored = starts('launch-restored');
+  check(
+    restored.length === 1 && restored[0].app_start_type === 'cold' && restored[0].app_start_has_saved_state === 1,
+    `scenario launch-restored: one cold start with the saved state (${text(restored)})`,
+  );
+  // The process started 15 s before the activity.
+  const prestarted = starts('launch-prestarted');
+  check(
+    prestarted.length === 1 && prestarted[0].app_start_type === 'warm' && prestarted[0].app_start_ms < 15_000,
+    `scenario launch-prestarted: one warm start, from the activity and not from the process (${text(prestarted)})`,
   );
 }
 

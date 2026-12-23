@@ -34,8 +34,10 @@ function tick() {
         event_type: 'long_task',
         timestamp: isoTime(now - blocked),
         long_task_duration_ms: blocked,
+        thread_name: 'javascript',
       },
       false,
+      now - blocked,
     );
   }
   lastRun = now;

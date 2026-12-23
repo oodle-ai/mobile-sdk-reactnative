@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 /**
  * Reads why the previous process ended, from the system record. The JVM
@@ -16,8 +17,11 @@ import org.json.JSONObject
 object ExitReasons {
   /** The newest exit already handled. Older exits are never sent again. */
   private const val LAST_EXIT_KEY = "last_exit_ts"
+  private const val MAX_ABORT_CHARS = 2_000
   private const val MAX_TRACE_CHARS = 16_000
-  private const val MAX_TRACE_READ_BYTES = 256_000
+  private const val MAX_TRACE_READ_BYTES = 512_000
+  /** A tombstone also has memory dumps, and the threads come first. */
+  private const val MAX_TOMBSTONE_READ_BYTES = 4_000_000
 
   fun consume(context: Context, storage: Storage): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
@@ -52,10 +56,14 @@ object ExitReasons {
   private fun toJson(exit: ApplicationExitInfo): JSONObject {
     val json = JSONObject()
     json.put("timestamp", exit.timestamp)
+    val meta = JSONObject().put("process", exit.processName)
+    json.put("meta", meta)
     if (exit.reason == ApplicationExitInfo.REASON_ANR) {
       json.put("type", "ANR")
       json.put("message", exit.description?.takeIf { it.isNotBlank() } ?: "Application Not Responding: the system ended the app")
-      json.put("stack", mainThreadTrace(exit))
+      val trace = read(exit, MAX_TRACE_READ_BYTES)?.let { String(it, Charsets.UTF_8) } ?: ""
+      json.put("stack", mainThreadTrace(trace))
+      safely { json.put("threads", ThreadStacks.ofTrace(trace)) }
       json.put("source", "anr")
     } else {
       val signal = signalName(exit.status)
@@ -63,28 +71,41 @@ object ExitReasons {
       json.put("message", "Native crash: $signal" + (exit.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
       json.put("stack", "")
       json.put("source", "native")
+      // Android 11 has the record of a native crash without its trace.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        safely { read(exit, MAX_TOMBSTONE_READ_BYTES)?.let { putTombstone(json, meta, Tombstone.parse(it)) } }
+      }
     }
     return json
   }
 
-  /** The "main" thread block of the ANR trace, which shows where it was stuck. */
+  private fun putTombstone(json: JSONObject, meta: JSONObject, t: Tombstone) {
+    json.put("stack", t.stack)
+    json.put("threads", t.threadsJson())
+    if (t.message.isNotBlank()) meta.put("abort_message", t.message.take(MAX_ABORT_CHARS))
+    t.putMeta(meta)
+  }
+
+  /** The trace that the system kept, at most [max] bytes of it. */
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun mainThreadTrace(exit: ApplicationExitInfo): String {
-    val text =
-      try {
-        exit.traceInputStream?.use { input ->
-          val buf = ByteArray(MAX_TRACE_READ_BYTES)
-          var n = 0
-          while (n < buf.size) {
-            val r = input.read(buf, n, buf.size - n)
-            if (r < 0) break
-            n += r
-          }
-          String(buf, 0, n, Charsets.UTF_8)
-        } ?: return ""
-      } catch (_: Throwable) {
-        return ""
+  private fun read(exit: ApplicationExitInfo, max: Int): ByteArray? =
+    try {
+      exit.traceInputStream?.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (out.size() < max) {
+          val n = input.read(buf, 0, minOf(buf.size, max - out.size()))
+          if (n < 0) break
+          out.write(buf, 0, n)
+        }
+        out.toByteArray()
       }
+    } catch (_: Throwable) {
+      null
+    }
+
+  /** The "main" thread block of the ANR trace, which shows where it was stuck. */
+  private fun mainThreadTrace(text: String): String {
     val start = text.indexOf("\"main\"")
     val block =
       if (start < 0) {

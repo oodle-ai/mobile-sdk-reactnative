@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+The SDK now sends the data that the field comparison with the reference
+SDK listed as missing. The collector must have the new fields before an
+app uses this version: it drops a field that it does not know.
+
+### Taps
+
+- A request, an error or a long task that a tap caused has the
+  `action_id` of the tap. The tap has the time until this activity ended
+  (`action_loading_time_ms`) and its counts (`action_resource_count`,
+  `action_error_count`, `action_long_task_count`). A tap settles when
+  nothing happens for 100 ms and no request of it is open, after 5 s at
+  most. A tap that has a request open is sent when it settles; it is on
+  disk from the start.
+
+### Crashes, ANRs and hangs
+
+- Native crashes, ANRs and app hangs have the stacks of all threads
+  (`error_threads`) and the signal code and address (`error_meta`).
+- iOS: a crash or a hang has the binary images that its stacks name, with
+  UUID and load address (`error_binary_images`), to symbolicate a release
+  build with its dSYM. An app hang has the stack of the main thread;
+  before, it had none.
+- Android 12 and later: a crash in native code has its stack. Before, it
+  had only the name of the signal.
+- Each error has its layer (`error_source_type`) and the time since the
+  app started (`error_time_since_app_start_ms`).
+
+### Performance
+
+- A block of the main thread is a long task too (`thread_name: main`),
+  and one of more than 700 ms has `long_task_is_frozen_frame: 1`. **An
+  app will see more long tasks than before.** `vitals: false` turns them
+  off.
+- A view has the frame rate of the JS thread (`js_refresh_rate_*`), its
+  slow frames (`view_slow_frames`, `view_slow_frames_rate`), the time from
+  the press that opened it (`view_interaction_to_next_view_ms`), the time
+  until its first requests ended (`view_network_settled_ms`) and its crash
+  count.
+- An app start that iOS prewarmed has `app_start_type: warm` and
+  `app_start_is_prewarmed: 1`, and no duration.
+- Android: a start is warm when the process ran before, for example for a
+  push message, and its time is from the start of the activity. **Before,
+  such a start was a cold start of up to a minute**, or had no time. A
+  launch in a process that still runs has its time too. A return to an app
+  that Android had ended has `app_start_has_saved_state: 1`. The SDK adds a
+  content provider to the app's manifest for this; it holds no data and is
+  not exported.
+
+### Session and device
+
+- Each event has the session sample rate, the reason that the session
+  started, and the architecture, memory, CPU count, time zone, locales
+  and OS build of the device. A view has the replay and trace sample
+  rates.
+- Views and errors have the battery level, the low power mode, the
+  brightness of the screen, the carrier (Android) and the cellular
+  network type. The SDK asks for no permission: on Android it reads the
+  network type only when the app already has the phone permission.
+- `stopSession()` closes the view as part of the session that ended, with
+  `session_is_active: 0`.
+
 ## 0.1.13
 
 ### Sending

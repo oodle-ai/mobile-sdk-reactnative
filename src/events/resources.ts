@@ -2,8 +2,20 @@ import { getConfig } from '../core/config';
 import { guard, guarded } from '../core/guard';
 import { INTERNAL_REQUEST } from '../core/internal';
 import { newTraceIds, tracingHeaders } from '../core/tracing';
+import { actionIdOf, requestEnded, requestStarted, type ActionScope } from './action-scope';
 import { emit } from './emit';
 import { recordClientSpan } from './spans';
+import { viewRequestEnded, viewRequestStarted, type ViewRequest } from './view-state';
+
+/** What a request belongs to: the tap that caused it, and the view that it loads. */
+interface Cause {
+  action: ActionScope | null;
+  view: ViewRequest | null;
+}
+
+function startCause(): Cause {
+  return { action: requestStarted(), view: viewRequestStarted() };
+}
 
 interface Trace {
   traceId: string;
@@ -245,6 +257,7 @@ function beforeXhrSend(xhr: TrackedXHR & XMLHttpRequest, orig: XHRProto): (() =>
   }
 
   const start = now();
+  const cause = startCause();
   let reported = false;
   // The app cancelled the request (abort fires before loadend).
   let aborted = false;
@@ -253,7 +266,7 @@ function beforeXhrSend(xhr: TrackedXHR & XMLHttpRequest, orig: XHRProto): (() =>
     reported = true;
     const status = xhr.status || 0;
     const duration = Math.round(now() - start);
-    emitResource(info.method, info.url, status, duration, xhrResponseSize(xhr), 'xhr', trace, aborted);
+    emitResource(info.method, info.url, status, duration, xhrResponseSize(xhr), 'xhr', trace, cause, aborted);
   };
   const onAbort = () => {
     aborted = true;
@@ -314,8 +327,12 @@ function emitResource(
   size: number,
   type: string,
   trace: Trace,
+  cause: Cause,
   aborted = false,
 ) {
+  requestEnded(cause.action);
+  viewRequestEnded(cause.view);
+  const actionId = actionIdOf(cause.action);
   const data: Record<string, unknown> = {
     event_type: 'resource',
     // The URL as the app requested it, with its query string, as in
@@ -327,6 +344,9 @@ function emitResource(
     http_response_body_size: size,
     resource_type: type,
   };
+  const rate = getConfig()?.traceSampleRate;
+  if (rate !== undefined) data.trace_sample_rate = rate;
+  if (actionId) data.action_id = actionId;
   if (trace.traceId) {
     data.trace_id = trace.traceId;
     data.span_id = trace.spanId;
@@ -359,6 +379,7 @@ function emitResource(
       error_is_crash: 0,
         url_full: url,
         http_request_method: method,
+        ...(actionId ? { action_id: actionId } : null),
       },
       false,
     );
@@ -422,6 +443,7 @@ function installFetchTracking() {
     if (!plan) return call(init);
 
     const start = now();
+    const cause = guard(startCause, { action: null, view: null });
     // React Native's own fetch opens an XHR during the call. Expo's native
     // fetch does not. As in the reference SDK, a request that runs on XHR is an
     // `xhr` resource, and its size comes from the body that the XHR read.
@@ -435,7 +457,7 @@ function installFetchTracking() {
       const failed = fetchXhr as XMLHttpRequest | null;
       guard(() => {
         const t = (failed as TrackedXHR | null)?.__oodleTrace ?? plan.trace;
-        emitResource(plan.method, plan.url, 0, Math.round(now() - start), 0, failed ? 'xhr' : 'fetch', t);
+        emitResource(plan.method, plan.url, 0, Math.round(now() - start), 0, failed ? 'xhr' : 'fetch', t, cause);
       });
       throw e;
     } finally {
@@ -457,13 +479,13 @@ function installFetchTracking() {
             // a response without readable headers
           }
           if (!size && xhr) size = xhrResponseSize(xhr);
-          emitResource(plan.method, plan.url, res?.status ?? 0, Math.round(now() - start), size, type, trace());
+          emitResource(plan.method, plan.url, res?.status ?? 0, Math.round(now() - start), size, type, trace(), cause);
         });
         return res;
       },
       (err: unknown) => {
         guard(() =>
-          emitResource(plan.method, plan.url, 0, Math.round(now() - start), 0, type, trace(), isAbort(err, plan.args)),
+          emitResource(plan.method, plan.url, 0, Math.round(now() - start), 0, type, trace(), cause, isAbort(err, plan.args)),
         );
         throw err;
       },

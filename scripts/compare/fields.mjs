@@ -80,12 +80,12 @@ export function flatten(value, prefix = '', into = new Map()) {
   return into;
 }
 
-/** True when a value holds no data: null, '', [], {}, and 0 when zero counts as missing. */
+/** True when a value holds no data: null, '', [], {}, and 0 or false when zero counts as missing. */
 export function isEmpty(v, zeroIsMissing = false) {
   if (v === null || v === undefined || v === '') return true;
   if (Array.isArray(v)) return v.length === 0;
   if (typeof v === 'object') return Object.keys(v).length === 0;
-  return zeroIsMissing && v === 0;
+  return zeroIsMissing && (v === 0 || v === false);
 }
 
 const underOrAt = (p, root) => p === root || p.startsWith(`${root}.`) || p.startsWith(`${root}[`);
@@ -193,6 +193,16 @@ export function readRuns(dir) {
   return { reference, oodle };
 }
 
+/** The items of a list that Oodle sends as JSON in a string. */
+function jsonList(text) {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Reads the events and builds the report data. */
 export function analyze(dir, map) {
   const runs = readRuns(dir);
@@ -285,8 +295,12 @@ export function analyze(dir, map) {
       const lines = stackLines(e.exception_stacktrace);
       if (lines) inc(c, 'with_stack');
       (c.lines ??= []).push(lines);
+      if (jsonList(e.error_threads).some((t) => !t?.crashed)) inc(c, 'with_threads');
+      if (jsonList(e.error_binary_images).length) inc(c, 'with_images');
     }
-    if (type === 'long_task' && runs.oodle[i].both) inc(nested(longTasks, platform, 'oodle'), 'js');
+    if (type === 'long_task' && runs.oodle[i].both) {
+      inc(nested(longTasks, platform, 'oodle'), e.thread_name === 'main' ? 'main' : 'js');
+    }
   });
 
   // Mapped fields that Oodle sends less often.
@@ -376,8 +390,8 @@ export function analyze(dir, map) {
                   reports: c.reports ?? 0,
                   with_stack: c.with_stack ?? 0,
                   median_stack_lines: median(c.lines ?? []),
-                  with_threads: sdk === 'oodle' ? null : (c.with_threads ?? 0),
-                  with_images: sdk === 'oodle' ? null : (c.with_images ?? 0),
+                  with_threads: c.with_threads ?? 0,
+                  with_images: c.with_images ?? 0,
                 },
               ]),
             ),
@@ -452,7 +466,7 @@ export function markdown(r) {
   lines.push(
     '### Crash and hang reports',
     '',
-    'Launches with both SDKs only. The detail of each report: a stack, the stacks of the other threads, and the binary images that symbolicate a native stack. Oodle sends no other threads and no binary images (`-`).',
+    'Launches with both SDKs only. The detail of each report: a stack, the stacks of the other threads, and the binary images that symbolicate a native stack.',
     '',
     '| Platform | Kind | SDK | Reports | With a stack | Median stack lines | With other threads | With binary images |',
     '|---|---|---|---|---|---|---|---|',
@@ -465,7 +479,7 @@ export function markdown(r) {
           lines.push(`| ${platform} | ${kind} | ${sdk} | 0 | | | | |`);
           continue;
         }
-        const of = (n) => (n === null ? '-' : `${n} (${pct(n, c.reports)})`);
+        const of = (n) => `${n} (${pct(n, c.reports)})`;
         lines.push(
           `| ${platform} | ${kind} | ${sdk} | ${c.reports} | ${of(c.with_stack)} | ${c.median_stack_lines ?? '-'} | ${of(c.with_threads)} | ${of(c.with_images)} |`,
         );
@@ -478,7 +492,7 @@ export function markdown(r) {
   lines.push(
     '### Long tasks by thread',
     '',
-    'Launches with both SDKs only. Oodle reports long tasks of the JS thread only; the main thread only past the ANR or app hang threshold.',
+    'Launches with both SDKs only.',
     '',
     '| Platform | SDK | JS thread | Main thread |',
     '|---|---|---|---|',
@@ -486,7 +500,7 @@ export function markdown(r) {
   for (const [platform, sdks] of Object.entries(r.long_tasks).sort()) {
     for (const sdk of ['oodle', 'reference']) {
       const t = sdks[sdk] ?? {};
-      lines.push(`| ${platform} | ${sdk} | ${t.js ?? 0} | ${sdk === 'oodle' ? '-' : (t.main ?? 0)} |`);
+      lines.push(`| ${platform} | ${sdk} | ${t.js ?? 0} | ${t.main ?? 0} |`);
     }
   }
   lines.push('');

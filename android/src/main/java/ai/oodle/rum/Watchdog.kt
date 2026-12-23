@@ -4,6 +4,7 @@ import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -83,10 +84,14 @@ object Watchdog {
               // unguarded: countDown() does not throw.
               main.post { ran.countDown() }
               var stack: String? = null
+              var threads: JSONArray? = null
               // One wait to the threshold, not a poll every 100 ms.
               if (!ran.await(thresholdMs, TimeUnit.MILLISECONDS)) {
                 // A paused debugger blocks the main thread on purpose.
-                if (!Debug.isDebuggerConnected()) stack = mainStack()
+                if (!Debug.isDebuggerConnected()) {
+                  stack = mainStack()
+                  threads = safe(null) { ThreadStacks.ofProcess(Looper.getMainLooper().thread) }
+                }
                 ran.await()
               }
               if (stack != null && foreground && enabled && pauses == epoch) {
@@ -96,6 +101,7 @@ object Watchdog {
                 e.put("timestamp", System.currentTimeMillis() - blocked)
                 e.put("duration_ms", blocked)
                 e.put("stack", stack)
+                if (threads != null) e.put("threads", threads)
                 NativeEvents.add(e)
               }
               Thread.sleep(PAUSE_MS)

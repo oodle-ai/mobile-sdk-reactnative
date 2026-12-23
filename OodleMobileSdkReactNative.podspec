@@ -16,7 +16,7 @@ Pod::Spec.new do |s|
   # it to the privacy report of the app.
   s.resource_bundles = { "OodleMobileSdkReactNativePrivacy" => ["ios/PrivacyInfo.xcprivacy"] }
   s.swift_version = "5.9"
-  s.frameworks   = "UIKit", "Network", "QuartzCore"
+  s.frameworks   = "UIKit", "Network", "QuartzCore", "CoreTelephony"
   # gzip for uploads (OodleRum.mm).
   s.libraries    = "z"
   # The ObjC++ module imports the generated Swift header.

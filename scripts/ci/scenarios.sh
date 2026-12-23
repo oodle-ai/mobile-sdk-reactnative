@@ -12,8 +12,9 @@
 # Usage: scenarios.sh android|ios <collector dir>
 # Environment:
 #   SCENARIOS             the scenarios to run, from js-fatal, jvm-crash,
-#                         signal-crash, offline and collector-garbage, with
-#                         spaces between them. Default: all of them.
+#                         signal-crash, launches, offline and
+#                         collector-garbage, with spaces between them.
+#                         Default: all of them.
 #   LOSE_REFERENCE_CRASH  1: the collector drops the reference SDK uploads
 #                         of the first js-fatal run, as if the reference SDK
 #                         lost its crash. Then the js-fatal retry must run
@@ -29,7 +30,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 EVENTS="$OUT/events.ndjson"
 REFERENCE="$OUT/reference.ndjson"
 DROPPED="$OUT/reference-dropped.ndjson"
-SCENARIOS="${SCENARIOS:-js-fatal jvm-crash signal-crash offline collector-garbage}"
+SCENARIOS="${SCENARIOS:-js-fatal jvm-crash signal-crash launches offline collector-garbage}"
 LOSE_REFERENCE_CRASH="${LOSE_REFERENCE_CRASH:-0}"
 RAN="$OUT/scenarios.txt"
 : > "$RAN"
@@ -196,6 +197,46 @@ if runs signal-crash; then
   else
     echo "SKIP signal-crash: adb root is not available on this emulator image"
   fi
+fi
+
+# The ways that Android starts an app, for the app start time (LaunchTracker.kt).
+if [ "$PLATFORM" = android ] && runs launches; then
+  # A cold start. Then the activity ends and the process stays: a start
+  # with CLEAR_TASK ends the activity in the background and makes a new one.
+  echo "--- scenario launch-cold"
+  set_scenario launch-cold
+  start_app
+  wait_for "the app to send scenario:launch-cold" 60 armed launch-cold
+  background_app
+  sleep 3
+  adb shell am start -W -f 0x10008000 -n "$PKG/.MainActivity" > /dev/null
+  sleep 5
+  # Android ends the process in the background, and the user comes back.
+  echo "--- scenario launch-restored"
+  set_scenario launch-restored
+  background_app
+  sleep 5
+  launch_pid=$(app_pid | awk '{ print $1 }')
+  adb shell am kill "$PKG"
+  wait_for "the background process to end" 20 pid_gone "$launch_pid"
+  foreground_app
+  wait_for "the app to send scenario:launch-restored" 60 armed launch-restored
+  # A broadcast starts the process, as a push message does, and the user
+  # opens the app later. The receiver is one of a library that each React
+  # Native app has; the shell may call it.
+  echo "--- scenario launch-prestarted"
+  set_scenario launch-prestarted
+  kill_app
+  adb shell am broadcast -f 32 -a androidx.profileinstaller.action.SKIP_FILE \
+    -n "$PKG/androidx.profileinstaller.ProfileInstallReceiver" > /dev/null
+  sleep 3
+  # With no process, the start below is a cold one, and the check fails.
+  echo "The process before the activity: $(app_pid)"
+  sleep 12
+  foreground_app
+  wait_for "the app to send scenario:launch-prestarted" 60 armed launch-prestarted
+  sleep 5
+  echo launches >> "$RAN"
 fi
 
 # No network, then the app is killed without a background event, so only

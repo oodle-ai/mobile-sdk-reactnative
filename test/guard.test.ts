@@ -118,6 +118,7 @@ const KOTLIN_CALLBACKS = [
   /(?<!:\s*)\bRunnable\s*\{/,
   /setDefaultUncaughtExceptionHandler\s*\{/,
   /\bOn\w*Listener\s*\{/,
+  /\boverride fun onActivity\w+\((?!.*\) = Unit$)/,
   /\boverride fun (run|doFrame|onHost\w+|uncaughtException|onReceive|onAvailable|onLost|onCapabilitiesChanged|onTrimMemory|onLowMemory|onConfigurationChanged|onGlobalLayout|onPreDraw|onDraw)\(/,
 ];
 

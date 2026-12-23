@@ -270,7 +270,8 @@ for (const launch of launches) {
     const mark = ev.find((e) => e.type === 'action' && e.name === `soak:long-task:${launch}`);
     if (!mark) return 'no mark';
     const hit = ev.find(
-      (e) => e.type === 'long_task' && (e.duration_ms ?? 0) >= FORCED_MIN_MS && Math.abs(e.ts - mark.ts) <= FORCED_WINDOW_MS,
+      // The block is on the JS thread: a task of the main thread is another one.
+      (e) => e.type === 'long_task' && e.thread !== 'main' && (e.duration_ms ?? 0) >= FORCED_MIN_MS && Math.abs(e.ts - mark.ts) <= FORCED_WINDOW_MS,
     );
     if (hit) forcedMs[sdk].push(hit.duration_ms);
     return hit ? 'reported' : 'none';

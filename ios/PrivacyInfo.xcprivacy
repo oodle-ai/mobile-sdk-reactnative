@@ -45,7 +45,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
 			</array>
 		</dict>
-		<!-- JS errors, console lines, device model and OS, network type. -->
+		<!-- JS errors, console lines, device model, OS, battery, network type. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>

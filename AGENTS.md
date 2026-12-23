@@ -187,6 +187,70 @@ the background or under a debugger. A crash file of the same run wins
 over it (`consumeWithDirectory`), as does a JS fatal that came during the
 hang (`isNativeCopyOfJsFatal`).
 
+## The detail of a crash
+
+`error_threads`, `error_binary_images` and `error_meta` are JSON in a
+string: they are for one report, not for a query on their parts. JS cuts
+each list to a size (`jsonWithin` in `src/events/errors.ts`), so native
+code puts the crashed thread, the main thread and the app's own images
+first.
+
+- The main report goes to disk before the threads, on both platforms. A
+  report without threads is better than none.
+- iOS (`ios/OodleThreads.m`): the walk of the other threads runs in the
+  signal handler. It takes no lock, allocates nothing and calls no
+  Objective-C: a thread that it suspended can hold the lock. It reads
+  stacks with `vm_read_overwrite`, which gives an error for memory that is
+  gone. The images come from a list that dyld's callback fills at the
+  install. The next start puts the text into the report.
+- After an earlier handler dealt with a signal and the app went on, the
+  walk is left out (`gRecovered`): a VM can use such signals often.
+- Android: the stack of a crash in native code comes from the tombstone
+  that `ApplicationExitInfo` gives from Android 12
+  (`Tombstone.kt`, a reader of the few fields that the SDK sends).
+- The collector makes the issue key of these stacks without addresses. It
+  knows them by `error_source_type`.
+
+## Long tasks of two threads
+
+`thread_name` tells the thread. A timer finds a block of the JS thread. A
+gap between two frame callbacks is a block of the main thread
+(`Vitals.kt`, `VitalsCollector`), so they need `vitals`. The Looper's
+message logger would give them too, but it has one slot, and other SDKs
+use it. Long tasks leave room in the native queue for ANRs and hangs. JS
+takes the native events before a view ends (`setBeforeViewEnd`), so they
+are on their own view.
+
+## Data that the SDK leaves out on purpose
+
+- The accessibility settings: they can tell a disability of the user.
+- `device.name`: on an old iOS it can be the name of a person.
+- The build id of an Android build, which needs a Gradle plugin. The
+  collector finds a mapping file by the version and the build number.
+
+## App starts
+
+`app_start_ms` is the time that the user waited, on the first view of a
+launch. On Android a launch is an activity that is created while the app
+has none. `LaunchTracker` sees it from `LaunchProvider`, which Android
+runs before the code of the app, and JS reads it with `takeLaunch()` at
+each new view and at each return to the app. The rules are those of the
+reference SDK:
+
+- An activity at most 10 s after the start of the process is a cold
+  start, from the start of the process.
+- Otherwise the start is warm, from the start of the activity: a push
+  message or a job had started the process, or Android had ended only the
+  activity. Measured from the process, such a start took up to a minute.
+- `app_start_has_saved_state: 1`: Android ended the app in the background
+  and the user came back to it.
+
+A return that is a launch starts a new view, so the view that the app
+left keeps the app start time that it has. The app is active before React
+has made the new screen (a second before, on an emulator), so the new view
+waits for the app's `startView` (`waitForRemount`). iOS, and native code older
+than the JS, measure the first view from the start of the process.
+
 ## Only user activity starts a session
 
 A session ends after 15 minutes without user activity (`SESSION_TIMEOUT_MS`).
@@ -229,6 +293,14 @@ for it. `src/events/press-tracking.ts` wraps the press props (`onPress`,
 - React Native runs `onPress` before the end of the touch, and a gesture
   library can run it after. `touchEnded` and `pressed` in
   `src/events/actions.ts` match the two within `PRESS_MATCH_MS`.
+- `src/events/action-scope.ts` links what a tap caused to it
+  (`action_id`). React Native runs `onPress` before the touch ends, so
+  the scope opens at the press and the tap takes its id later; a press
+  whose touch becomes no tap gives no id to a request. After the hold, a
+  tap whose requests are open stays in the queue (`keepItemOpen`): a
+  flush leaves it there until it settles (100 ms with nothing, 5 s at
+  most), so it is sent once, with its loading time. The next tap, a new
+  screen, the background and a crash end it at once.
 - A tap is held for `ERROR_TAP_WINDOW_MS` (`src/events/held-tap.ts`). An
   error in that time makes it an error tap. The window starts at the
   press, so an error that the handler sends at once counts. A held tap is
@@ -308,7 +380,7 @@ react-native. `test/sdk.test.ts` drives the full pipeline with a fake
 native module and fake XHR.
 
 CI also runs the Fieldwork fixture on a device (`scripts/ci/`): a smoke
-run, then crash, offline and collector-garbage scenarios. The app reads each scenario from
+run, then crash, launches (Android), offline and collector-garbage scenarios. The app reads each scenario from
 the mock collector (`/fixture/scenario`), so a new scenario needs no
 native change to the app. A scenario that must end the app from outside
 (a signal, `am crash`, a kill) does that in `scenarios.sh`; the app only
@@ -356,7 +428,8 @@ and replay, so one build serves every run.
   start with the scenario's `still`, because its UI dump fails while the
   screen moves) and records the taps, so `taps` checks
   Oodle's taps and their labels against them. A launch ends at least
-  5 s after its last tap (`TAP_SETTLE_S`): AXe can be slow, and a kill
+  8 s after its last tap (`TAP_SETTLE_S`: a tap can wait 5 s for its
+  requests): AXe can be slow, and a kill
   just after a late tap tested what the kill lost, not the taps. AXe
   at times gives the app one touch more than CI records (an attempt
   fails after it tapped, and the retry taps again; `tap_label` logs each

@@ -48,7 +48,11 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
   override fun getName(): String = NAME
 
   override fun getDeviceInfo(): String =
-    safe("{}") { DeviceInfo.collect(reactApplicationContext).toString() }
+    safe("{}") {
+      // The first event reads the state soon after this.
+      safely { DeviceState.refresh(reactApplicationContext.applicationContext) }
+      DeviceInfo.collect(reactApplicationContext).toString()
+    }
 
   override fun storageGet(key: String): String? = safe(null) { storage.get(key) }
 
@@ -75,6 +79,8 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
 
   override fun drainNativeEvents(): String = safe("[]") { NativeEvents.drain() }
 
+  override fun setLongTaskThreshold(thresholdMs: Double): Boolean = safe(false) { Vitals.setLongTaskThreshold(thresholdMs) }
+
   override fun startVitals(): Boolean = safe(false) { Vitals.start(reactApplicationContext) }
 
   override fun stopVitals(): Boolean = safe(false) { Vitals.stop() }
@@ -85,6 +91,10 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
   override fun collectVitals(): String = safe("{}") { Vitals.collect() }
 
   override fun getConnectivity(): String = safe("unknown") { Connectivity.current(reactApplicationContext) }
+
+  override fun getDeviceState(): String = safe("{}") { DeviceState.current(reactApplicationContext) }
+
+  override fun takeLaunch(): String? = safe(null) { LaunchTracker.take() }
 
   override fun captureWireframes(optionsJson: String, promise: Promise) {
     val options = safe(JSONObject()) { JSONObject(optionsJson) }

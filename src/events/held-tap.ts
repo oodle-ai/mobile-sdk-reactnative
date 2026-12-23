@@ -10,9 +10,10 @@
  */
 
 import { isoTime } from '../core/clock';
-import { emit, setErrorObserver, type EventData } from './emit';
+import { emit, setEventObserver, type EventData } from './emit';
+import { closeScope, isSettled, linkEvent, scopeFields, SETTLE_MS, type ActionScope } from './action-scope';
 import { guard, safeTimeout } from '../core/guard';
-import { persistQueueSoon } from '../core/transport';
+import { closeItem, keepItemOpen, persistQueueSoon } from '../core/transport';
 
 /** How long a tap stays open. The reference SDK waits 100 ms for errors. */
 export const ERROR_TAP_WINDOW_MS = 100;
@@ -32,9 +33,17 @@ interface HeldTap {
   at: number;
   errors: number;
   timer: ReturnType<typeof setTimeout>;
+  scope: ActionScope;
 }
 
 let held: HeldTap | null = null;
+
+/**
+ * A tap that is queued, and whose requests are still open. A flush leaves
+ * it in the queue until it has settled, so it is sent once, with its
+ * loading time. The outbox has it from the start.
+ */
+let settling: { event: EventData; scope: ActionScope; timer: ReturnType<typeof setTimeout> } | null = null;
 
 function inWindow(at: number, t: number): boolean {
   return t >= at && t - at <= ERROR_TAP_WINDOW_MS;
@@ -50,18 +59,38 @@ function inWindow(at: number, t: number): boolean {
  * the tap is not an error tap in the reference SDK. Errors that came
  * after the tap and before this call count.
  */
-export function holdTap(data: EventData, at: number) {
-  releaseTap();
+export function holdTap(data: EventData, at: number, scope: ActionScope) {
+  releaseHeld(false);
+  endSettling();
   held = {
+    scope,
     data: { ...data, timestamp: isoTime(at) },
     at,
     errors: recentErrors.filter((t) => inWindow(at, t)).length,
-    timer: safeTimeout(releaseTap, Math.max(0, at + ERROR_TAP_WINDOW_MS - Date.now())),
+    timer: safeTimeout(() => releaseHeld(true), Math.max(0, at + ERROR_TAP_WINDOW_MS - Date.now())),
   };
 }
 
-/** Sends the open tap now, as an error tap when an error came in its window. */
+/** Sends the open tap now, and ends what counts as caused by it. */
 export function releaseTap() {
+  releaseHeld(false);
+  endSettling();
+  closeScope(Date.now());
+}
+
+/** Ends a tap that is queued and waits for its requests, for a flush by the app. */
+export function endSettlingTap() {
+  if (!settling) return;
+  const { scope } = settling;
+  endSettling();
+  closeScope(Date.now(), scope);
+}
+
+/**
+ * Queues the held tap, as an error tap when an error came in its window.
+ * With `settle`, it stays open until its activity ends.
+ */
+function releaseHeld(settle: boolean) {
   const h = held;
   if (!h) return;
   held = null;
@@ -70,21 +99,62 @@ export function releaseTap() {
     h.data.is_frustration = 1;
     h.data.action_frustration_types = 'error_tap';
   }
-  emit(h.data);
+  const now = Date.now();
+  Object.assign(h.data, scopeFields(h.scope, now));
+  const event = emit(h.data);
+  if (settle) {
+    if (!event || isSettled(h.scope, now)) closeScope(now, h.scope);
+    else {
+      keepItemOpen(event);
+      settling = { event, scope: h.scope, timer: safeTimeout(checkSettled, SETTLE_MS) };
+    }
+  }
   // The tap and the screen that it opens reach disk soon.
   persistQueueSoon();
 }
 
+function checkSettled() {
+  if (!settling) return;
+  if (isSettled(settling.scope, Date.now())) endSettlingTap();
+  else settling.timer = safeTimeout(checkSettled, SETTLE_MS);
+}
+
+/** Gives the queued tap its last counts, and lets the next flush send it. */
+function endSettling() {
+  const s = settling;
+  if (!s) return;
+  settling = null;
+  clearTimeout(s.timer);
+  Object.assign(s.event, scopeFields(s.scope, Date.now()));
+  closeItem(s.event);
+}
+
 /**
- * Called by emit() for each error it sends. A crash sends the open tap
- * first: the process ends soon, and the outbox is written now.
+ * Called by emit() for each error and long task it sends, with the time it
+ * started. It gets the id of the tap that caused it.
+ */
+function onEvent(data: EventData, at: number) {
+  const type = data.event_type === 'error' ? 'error' : 'long_task';
+  if (data.action_id === undefined) {
+    const id = linkEvent(type, at);
+    if (id) data.action_id = id;
+  }
+  if (type === 'error') onError(data);
+}
+
+/**
+ * A crash sends the open tap first: the process ends soon, and the outbox
+ * is written now.
  */
 function onError(data: EventData) {
   const now = Date.now();
   recentErrors = recentErrors.filter((t) => now - t <= RECENT_ERRORS_MS);
   recentErrors.push(now);
   if (recentErrors.length > RECENT_ERRORS_MAX) recentErrors.shift();
-  if (!held) return;
+  if (!held) {
+    if (data.error_is_crash === 1) releaseTap();
+    return;
+  }
   // The timer can run late (a busy JS thread): an error after the window
   // does not count.
   if (now - held.at <= ERROR_TAP_WINDOW_MS) held.errors++;
@@ -92,11 +162,13 @@ function onError(data: EventData) {
 }
 
 // At module load, outside any call of the app: a failure must not stop the import.
-guard(() => setErrorObserver(onError));
+guard(() => setEventObserver(onEvent));
 
 /** Test hook. */
 export function resetHeldTap() {
   if (held) clearTimeout(held.timer);
   held = null;
+  if (settling) clearTimeout(settling.timer);
+  settling = null;
   recentErrors = [];
 }

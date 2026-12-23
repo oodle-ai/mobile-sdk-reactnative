@@ -10,6 +10,7 @@ import android.system.OsConstants
 import android.view.Choreographer
 import android.view.Display
 import com.facebook.react.bridge.UiThreadUtil
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -23,6 +24,8 @@ object Vitals {
   /** Longer gaps mean the app was not drawing at all (background, sleep). */
   private const val PAUSE_NS = 5_000_000_000L
   private const val MEMORY_SAMPLE_MS = 1000L
+  /** The slow frames of a view that are listed. */
+  private const val MAX_SLOW_FRAMES = 100
 
   private val lock = Any()
   private var started = false
@@ -32,6 +35,11 @@ object Vitals {
   private var frameNsSum = 0L
   private var slow = 0
   private var frozen = 0
+  private var slowNs = 0L
+  /** The start and the duration of each slow or frozen frame. */
+  private val slowFrames = ArrayList<LongArray>()
+  /** A gap this long between frames is a long task of the main thread; 0 for none. */
+  @Volatile private var longTaskNs = 0L
   private var windowStartNs = 0L
   private var windowFrames = 0
   private var minFps = 0.0
@@ -62,7 +70,14 @@ object Vitals {
       }
     }
 
+  fun setLongTaskThreshold(ms: Double): Boolean {
+    longTaskNs = if (ms > 0) (ms * 1e6).toLong() else 0L
+    return true
+  }
+
+  /** Call on the JS thread: its frames are measured too. */
   fun start(context: Context): Boolean {
+    safely { JsFrames.start() }
     synchronized(lock) {
       if (started) return true
       started = true
@@ -81,6 +96,7 @@ object Vitals {
 
   /** The session is not sampled: its vitals would not be sent. */
   fun stop(): Boolean {
+    JsFrames.stop()
     synchronized(lock) {
       if (!started) return true
       started = false
@@ -95,11 +111,13 @@ object Vitals {
    */
   fun pause() {
     foreground = false
+    JsFrames.pause()
     halt()
   }
 
   fun resume() {
     foreground = true
+    JsFrames.resume()
     synchronized(lock) { if (!started) return }
     begin()
   }
@@ -134,6 +152,24 @@ object Vitals {
     }
   }
 
+  /** The wall clock time of a frame. */
+  private fun wallMs(frameNs: Long): Long = System.currentTimeMillis() - (System.nanoTime() - frameNs) / 1_000_000
+
+  /**
+   * The frame callback runs on each frame, also when nothing is drawn. So
+   * a long gap is a time that the main thread was busy.
+   */
+  private fun reportLongTask(startNs: Long, durationNs: Long) {
+    val threshold = longTaskNs
+    if (threshold <= 0 || durationNs < threshold) return
+    val e = JSONObject()
+    e.put("type", "long_task")
+    e.put("timestamp", wallMs(startNs))
+    e.put("duration_ms", durationNs / 1_000_000)
+    e.put("frozen", durationNs > FROZEN_NS)
+    NativeEvents.addIfRoom(e)
+  }
+
   private fun onFrame(nowNs: Long) {
     synchronized(lock) {
       val last = lastFrameNs
@@ -151,6 +187,11 @@ object Vitals {
       frames++
       frameNsSum += delta
       if (delta > FROZEN_NS) frozen++ else if (delta > expectedFrameNs * 3 / 2) slow++
+      if (delta > expectedFrameNs * 3 / 2) {
+        slowNs += delta
+        if (slowFrames.size < MAX_SLOW_FRAMES) slowFrames.add(longArrayOf(last, delta))
+        reportLongTask(last, delta)
+      }
       windowFrames++
       val windowNs = nowNs - windowStartNs
       if (windowNs >= 1_000_000_000L) {
@@ -202,6 +243,16 @@ object Vitals {
       if (minFps > 0) json.put("refresh_rate_min", minFps)
       json.put("slow_frame_count", slow)
       json.put("frozen_frame_count", frozen)
+      if (slowNs > 0) json.put("slow_frame_ms", slowNs / 1_000_000)
+      if (slowFrames.isNotEmpty()) {
+        val list = JSONArray()
+        for (f in slowFrames) list.put(JSONArray().put(wallMs(f[0])).put(f[1] / 1_000_000))
+        json.put("slow_frames", list)
+      }
+      val js = JsFrames.take()
+      if (js.average > 0) json.put("js_refresh_rate_avg", js.average)
+      if (js.min > 0) json.put("js_refresh_rate_min", js.min)
+      if (js.max > 0) json.put("js_refresh_rate_max", js.max)
       if (memSamples > 0) json.put("memory_avg_bytes", (memSum / memSamples).toLong())
       if (memMax > 0) json.put("memory_max_bytes", memMax)
       val ticks = cpuTicks()
@@ -214,6 +265,8 @@ object Vitals {
       frameNsSum = 0
       slow = 0
       frozen = 0
+      slowNs = 0
+      slowFrames.clear()
       minFps = 0.0
       windowFrames = 0
       windowStartNs = lastFrameNs

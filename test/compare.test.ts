@@ -850,11 +850,14 @@ describe('fields.mjs', () => {
   it('flattens an array of objects under [] and takes the longest match of the map', () => {
     const f = flatten({ error: { threads: [{ name: 'main', stack: 'a' }], meta: { code_type: 'arm64' } }, tags: ['x'] });
     expect([...f.keys()]).toEqual(['error.threads[]', 'error.threads[].name', 'error.threads[].stack', 'error.meta.code_type', 'tags']);
-    expect(matchEntry(map, 'error.threads[].stack', 'error').gap).toBe('crash-threads');
-    expect(matchEntry(map, '_dd.configuration.session_sample_rate', 'view').gap).toBe('sample-rates');
+    expect(matchEntry(map, 'error.threads[].stack', 'error').oodle).toEqual(['error_threads']);
+    expect(matchEntry(map, '_dd.configuration.session_sample_rate', 'view').oodle).toEqual(['session_sample_rate']);
     expect(matchEntry(map, '_dd.format_version', 'view').ignore).toBeDefined();
     expect(matchEntry(map, 'action.id', 'action').oodle).toEqual(['action_id']);
-    expect(matchEntry(map, 'action.id', 'resource').gap).toBe('action-links');
+    expect(matchEntry(map, 'action.id', 'resource').oodle).toEqual(['action_id']);
+    // The battery is on views and errors only.
+    expect(matchEntry(map, 'device.battery_level', 'view').oodle).toEqual(['device_battery_level']);
+    expect(matchEntry(map, 'device.battery_level', 'action').ignore).toBeDefined();
   });
 
   const refBase = (os: string, session: string) => ({ os: { name: os }, session: { id: session }, date: 1, service: 'app' });
@@ -864,7 +867,7 @@ describe('fields.mjs', () => {
     const out = tmp();
     // A run with both SDKs: an iOS crash, an Android NDK crash, requests.
     write(path.join(out, 'both'), 'reference-events.ndjson', [
-      { ...refBase('iOS', 'r1'), type: 'view', view: { id: 'v1', name: 'Home', time_spent: 5, new_metric: 3 }, device: { total_ram: 4096 } },
+      { ...refBase('iOS', 'r1'), type: 'view', view: { id: 'v1', name: 'Home', time_spent: 5, new_metric: 3 }, build_id: 'b' },
       { ...refBase('iOS', 'r1'), type: 'resource', resource: { url: 'u', size: 2 } },
       {
         ...refBase('iOS', 'r1'),
@@ -876,21 +879,20 @@ describe('fields.mjs', () => {
     write(path.join(out, 'both'), 'events.ndjson', [
       { ...oodleBase('iOS', 'o1'), event_type: 'view', view_id: 'v9', app_screen_name: 'Home', view_time_spent_ms: 5 },
       { ...oodleBase('iOS', 'o1'), event_type: 'resource', url_full: 'u', http_response_body_size: 0 },
-      { ...oodleBase('iOS', 'o1'), event_type: 'error', error_source: 'native', error_is_crash: 1, exception_type: 'SIGSEGV', exception_stacktrace: '0 a\n1 b' },
-      { ...oodleBase('Android', 'o2'), event_type: 'error', error_source: 'native', error_is_crash: 1, exception_type: 'SIGSEGV', exception_stacktrace: '' },
+      { ...oodleBase('iOS', 'o1'), event_type: 'error', error_source: 'native', error_is_crash: 1, error_source_type: 'ios', exception_type: 'SIGSEGV', exception_stacktrace: '0 a\n1 b', error_threads: '[{"crashed":true},{"crashed":false}]', error_binary_images: 'cut' },
+      { ...oodleBase('Android', 'o2'), event_type: 'error', error_source: 'native', error_is_crash: 1, error_source_type: 'ndk', exception_type: 'SIGSEGV', exception_stacktrace: '' },
     ]);
     const r = analyze(out, map);
     const gap = (id: string) => r.gaps.find((g: { id: string }) => g.id === id);
-    expect(gap('device-hardware').fields).toEqual([{ path: 'device.total_ram', events: 1 }]);
-    expect(gap('crash-binary-images').fields.map((f: { path: string }) => f.path)).toContain('error.binary_images[].uuid');
-    expect(gap('warm-start').fields).toEqual([]);
+    expect(gap('crash-build-id').fields).toEqual([{ path: 'build_id', events: 1 }]);
+    expect(gap('accessibility').fields).toEqual([]);
     // A size of 0 is a size that the SDK did not find, and an empty stack is no stack.
     expect(r.less_often).toEqual([
       expect.objectContaining({ platform: 'iOS', type: 'resource', reference: 'resource.size', reference_share: '1/1', oodle_share: '0/1' }),
       expect.objectContaining({ platform: 'Android', type: 'error', reference: 'error.stack', reference_share: '1/1', oodle_share: '0/1' }),
     ]);
     expect(r.crashes.iOS['native crash']).toEqual({
-      oodle: { reports: 1, with_stack: 1, median_stack_lines: 2, with_threads: null, with_images: null },
+      oodle: { reports: 1, with_stack: 1, median_stack_lines: 2, with_threads: 1, with_images: 0 },
       reference: { reports: 1, with_stack: 1, median_stack_lines: 2, with_threads: 1, with_images: 1 },
     });
     expect(r.crashes.Android['native signal (NDK)'].oodle.with_stack).toBe(0);
@@ -915,9 +917,10 @@ describe('fields.mjs', () => {
     write(out, 'events.ndjson', [
       { ...oodleBase('iOS', 'o'), event_type: 'action', action_name: 'scenario:soak-both-on-r1-2', action_type: 'custom' },
       { ...oodleBase('iOS', 'o'), event_type: 'long_task', long_task_duration_ms: 400 },
+      { ...oodleBase('iOS', 'o'), event_type: 'long_task', long_task_duration_ms: 300, thread_name: 'main' },
     ]);
     const r = analyze(out, map);
-    expect(r.long_tasks).toEqual({ iOS: { reference: { main: 1 }, oodle: { js: 1 } } });
+    expect(r.long_tasks).toEqual({ iOS: { reference: { main: 1 }, oodle: { js: 1, main: 1 } } });
     expect(r.crashes).toEqual({});
   });
 

@@ -160,6 +160,22 @@ RCT_EXPORT_MODULE()
   return [OodleRumImpl.shared drainNativeEvents];
 }
 
+- (NSNumber *)setLongTaskThreshold:(double)thresholdMs
+{
+  return @([OodleRumImpl.shared setLongTaskThreshold:thresholdMs]);
+}
+
+- (NSString *)getDeviceState
+{
+  return [OodleRumImpl.shared deviceState];
+}
+
+// Android only: iOS measures a launch from the start of the process.
+- (NSString *)takeLaunch
+{
+  return nil;
+}
+
 - (NSNumber *)startVitals
 {
   return @([OodleRumImpl.shared startVitals]);

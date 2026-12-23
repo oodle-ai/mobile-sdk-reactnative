@@ -60,7 +60,7 @@ export function urlParts(url: string): UrlParts | null {
  * of one app have the same service, version and environment.
  */
 function resourceAttributes(): Record<string, string> {
-  const f = staticFields();
+  const f = staticFields() as Record<string, string>;
   const out: Record<string, string> = {
     'service.name': f.service_name,
     'service.version': f.service_version,

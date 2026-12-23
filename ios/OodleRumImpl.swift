@@ -1,3 +1,4 @@
+import CoreTelephony
 import Darwin
 import Foundation
 import Network
@@ -39,8 +40,10 @@ public final class OodleRumImpl: NSObject {
 
   private let directory: URL
   private let events = NativeEventQueue()
-  private let vitals = VitalsCollector()
+  private lazy var vitals = VitalsCollector(events: events)
+  private let jsFrames = JsFrameMonitor()
   private var watchdog: HangWatchdog?
+  private let deviceStateReader = DeviceStateReader()
   private let pathMonitor = NWPathMonitor()
   private let lock = NSLock()
   private var connection = "unknown"
@@ -173,6 +176,19 @@ public final class OodleRumImpl: NSObject {
       "locale": Locale.preferredLanguages.first ?? "",
     ]
     info["processStartMs"] = Self.processStartMs()
+    info["prewarmed"] = Self.isPrewarmed
+    #if arch(arm64)
+    info["arch"] = "arm64"
+    #elseif arch(x86_64)
+    info["arch"] = "amd64"
+    #endif
+    info["totalMemoryBytes"] = Double(ProcessInfo.processInfo.physicalMemory)
+    info["cpuCount"] = ProcessInfo.processInfo.processorCount
+    info["timeZone"] = TimeZone.current.identifier
+    info["locales"] = Locale.preferredLanguages
+    info["osBuild"] = Self.osBuild()
+    // The first event reads the state soon after this.
+    _ = deviceState()
     return Self.json(info)
   }
 
@@ -191,11 +207,31 @@ public final class OodleRumImpl: NSObject {
     }
   }
 
+  /// The build of the OS ("22A3351").
+  static func osBuild() -> String {
+    var size = 0
+    guard sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 0 else { return "" }
+    var bytes = [CChar](repeating: 0, count: size + 1)
+    guard sysctlbyname("kern.osversion", &bytes, &size, nil, 0) == 0 else { return "" }
+    return String(cString: bytes)
+  }
+
+  /// The battery, the brightness and the cellular network: the last values
+  /// that were read. Reads new ones for the next call.
+  @objc public func deviceState() -> String {
+    deviceStateReader.refresh(cellular: connectivity() == "cellular")
+    return Self.json(deviceStateReader.current())
+  }
+
+  /// iOS started the process before the user opened the app. iOS removes
+  /// the variable later, so it is read once, early.
+  static let isPrewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
+
   /// Wall clock time the process started, or 0 when the system started the
   /// process early ("prewarming"); a start measured from then is not a
   /// launch the user waited for.
   static func processStartMs() -> Double {
-    if ProcessInfo.processInfo.environment["ActivePrewarm"] == "1" { return 0 }
+    if isPrewarmed { return 0 }
     var kinfo = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.stride
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
@@ -341,18 +377,26 @@ public final class OodleRumImpl: NSObject {
     events.drain()
   }
 
+  @objc public func setLongTaskThreshold(_ thresholdMs: Double) -> Bool {
+    vitals.setLongTaskThreshold(thresholdMs)
+    return true
+  }
+
+  /// Call on the JS thread: its frames are measured too.
   @objc public func startVitals() -> Bool {
+    jsFrames.start()
     vitals.start()
     return true
   }
 
   @objc public func stopVitals() -> Bool {
+    jsFrames.stop()
     vitals.stop()
     return true
   }
 
   @objc public func collectVitals() -> String {
-    Self.json(vitals.collect())
+    Self.json(vitals.collect().merging(jsFrames.take()) { own, _ in own })
   }
 
   @objc public func connectivity() -> String {
@@ -447,6 +491,14 @@ final class NativeEventQueue {
   private let lock = NSLock()
   private var items: [[String: Any]] = []
   private let max = 50
+
+  /// Adds an event that can be left out when many wait: the hangs keep
+  /// their room.
+  func addIfRoom(_ event: [String: Any]) {
+    lock.lock()
+    if items.count < max - 10 { items.append(event) }
+    lock.unlock()
+  }
 
   func add(_ event: [String: Any]) {
     lock.lock()
@@ -562,22 +614,31 @@ final class HangWatchdog {
         semaphore.signal()
       }
       if semaphore.wait(timeout: .now() + .milliseconds(finiteInt(threshold))) == .timedOut {
+        var detail: [String: Any] = [:]
         // The app can end before the main thread runs again, so the hang goes
         // to disk now. A debugger blocks the main thread on purpose.
         if counts(since: epoch) && !HangWatchdog.isDebugged() {
           let blockedMs = (CACurrentMediaTime() - postedAt) * 1000
-          pending.record(probe, startedAt: OodleRumImpl.nowMs() - finiteInt64(blockedMs))
+          let startedAt = OodleRumImpl.nowMs() - finiteInt64(blockedMs)
+          // On disk first without the threads: the app can end at any time.
+          pending.record(probe, startedAt: startedAt, detail: [:])
+          // The stack is taken now, while the main thread is still blocked.
+          detail = autoreleasepool {
+            (OodleThreads.reportOfBlockedMainThread() as? [String: Any]) ?? [:]
+          }
+          pending.record(probe, startedAt: startedAt, detail: detail)
         }
         // Still blocked: wait for the end so the event has the full duration.
         semaphore.wait()
         let blockedMs = (CACurrentMediaTime() - postedAt) * 1000
         // A stall in the background is the system's, not a hang the user saw.
         if counts(since: epoch) {
-          events.add([
+          let hang: [String: Any] = [
             "type": "app_hang",
             "timestamp": OodleRumImpl.nowMs() - finiteInt64(blockedMs),
             "duration_ms": finiteInt64(blockedMs),
-          ])
+          ]
+          events.add(hang.merging(detail) { own, _ in own })
         }
       }
       Thread.sleep(forTimeInterval: 0.5)
@@ -616,7 +677,7 @@ final class PendingHang {
   }
 
   /// Writes the record, unless the block `number` ran in the meantime.
-  func record(_ number: Int, startedAt: Int64) {
+  func record(_ number: Int, startedAt: Int64, detail: [String: Any]) {
     lock.lock()
     defer { lock.unlock() }
     if ended == number { return }
@@ -627,7 +688,9 @@ final class PendingHang {
       "stack": "",
       "source": "app_hang",
     ]
-    guard let data = try? JSONSerialization.data(withJSONObject: hang) else { return }
+    let report = hang.merging(detail) { _, new in new }
+    guard JSONSerialization.isValidJSONObject(report),
+          let data = try? JSONSerialization.data(withJSONObject: report) else { return }
     written = (try? data.write(to: file, options: .atomic)) != nil
   }
 
@@ -658,7 +721,10 @@ final class PendingHang {
 final class VitalsCollector: NSObject {
   private static let frozenSeconds = 0.7
   private static let pauseSeconds = 5.0
+  /// The slow frames of a view that are listed.
+  private static let maxSlowFrames = 100
 
+  private let events: NativeEventQueue
   private let lock = NSLock()
   private var link: CADisplayLink?
   private var timer: DispatchSourceTimer?
@@ -667,6 +733,11 @@ final class VitalsCollector: NSObject {
   private var frameTime: Double = 0
   private var slow = 0
   private var frozen = 0
+  private var slowTime: Double = 0
+  /// The start and the duration of each slow or frozen frame, in seconds.
+  private var slowFrames: [(Double, Double)] = []
+  /// A gap this long between frames is a long task of the main thread; 0 for none.
+  private var longTaskSeconds: Double = 0
   private var windowStart: CFTimeInterval = 0
   private var windowFrames = 0
   private var minFps: Double = 0
@@ -680,6 +751,34 @@ final class VitalsCollector: NSObject {
   private var foreground = true
   /// A DispatchSource must be resumed as often as it was suspended.
   private var timerRunning = false
+
+  init(events: NativeEventQueue) {
+    self.events = events
+    super.init()
+  }
+
+  func setLongTaskThreshold(_ ms: Double) {
+    lock.lock()
+    longTaskSeconds = ms.isFinite && ms > 0 ? ms / 1000 : 0
+    lock.unlock()
+  }
+
+  /// The wall clock time of a frame, in ms.
+  private static func wallMs(_ frame: Double) -> Int64 {
+    OodleRumImpl.nowMs() - finiteInt64((CACurrentMediaTime() - frame) * 1000)
+  }
+
+  /// The display link fires on each frame, also when nothing is drawn. So a
+  /// long gap is a time that the main thread was busy.
+  private func reportLongTask(start: Double, duration: Double) {
+    guard longTaskSeconds > 0, duration >= longTaskSeconds else { return }
+    events.addIfRoom([
+      "type": "long_task",
+      "timestamp": Self.wallMs(start),
+      "duration_ms": finiteInt64(duration * 1000),
+      "frozen": duration > Self.frozenSeconds,
+    ])
+  }
 
   func start() {
     DispatchQueue.main.async {
@@ -768,6 +867,11 @@ final class VitalsCollector: NSObject {
     } else if delta > expected * 1.5 {
       slow += 1
     }
+    if delta > expected * 1.5 {
+      slowTime += delta
+      if slowFrames.count < Self.maxSlowFrames { slowFrames.append((last, delta)) }
+      reportLongTask(start: last, duration: delta)
+    }
     windowFrames += 1
     if now - windowStart >= 1.0 {
       let fps = Double(windowFrames) / (now - windowStart)
@@ -814,6 +918,10 @@ final class VitalsCollector: NSObject {
     if minFps > 0 { out["refresh_rate_min"] = minFps }
     out["slow_frame_count"] = slow
     out["frozen_frame_count"] = frozen
+    if slowTime > 0 { out["slow_frame_ms"] = finiteInt64(slowTime * 1000) }
+    if !slowFrames.isEmpty {
+      out["slow_frames"] = slowFrames.map { [Self.wallMs($0.0), finiteInt64($0.1 * 1000)] }
+    }
     if memSamples > 0 { out["memory_avg_bytes"] = finiteInt64(memSum / Double(memSamples)) }
     if memMax > 0 { out["memory_max_bytes"] = finiteInt64(Double(memMax)) }
     let cpu = Self.cpuSeconds()
@@ -824,6 +932,8 @@ final class VitalsCollector: NSObject {
     frameTime = 0
     slow = 0
     frozen = 0
+    slowTime = 0
+    slowFrames.removeAll()
     minFps = 0
     windowFrames = 0
     windowStart = lastFrame
@@ -833,5 +943,201 @@ final class VitalsCollector: NSObject {
     intervalStart = now
     cpuStart = cpu
     return out
+  }
+}
+
+// MARK: - JS thread frames
+
+/// The frame rate of the JS thread: a display link on its run loop, which
+/// fires late when JS is busy. JS starts it, so `start()` runs on the JS
+/// thread. After a reload JS has a new thread, and starts it again there.
+final class JsFrameMonitor: NSObject {
+  /// Longer gaps mean that the thread was stopped, not busy.
+  private static let pauseSeconds = 5.0
+
+  private let lock = NSLock()
+  // Guarded by `lock`.
+  private var link: CADisplayLink?
+  private var runLoop: CFRunLoop?
+  private var foreground = true
+  private var last: CFTimeInterval = 0
+  private var frames = 0
+  private var frameTime: Double = 0
+  private var windowTime: Double = 0
+  private var windowFrames = 0
+  private var minFps: Double = 0
+  private var maxFps: Double = 0
+
+  override init() {
+    super.init()
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(pause), name: UIApplication.didEnterBackgroundNotification, object: nil)
+    center.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+  }
+
+  /// Call on the JS thread.
+  func start() {
+    // The main thread has its own measure (VitalsCollector).
+    if Thread.isMainThread { return }
+    stop()
+    let new = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
+    lock.lock()
+    new.isPaused = !foreground
+    link = new
+    runLoop = CFRunLoopGetCurrent()
+    last = 0
+    lock.unlock()
+    new.add(to: .current, forMode: .common)
+  }
+
+  func stop() {
+    lock.lock()
+    let old = link
+    let loop = runLoop
+    link = nil
+    runLoop = nil
+    lock.unlock()
+    // A link is ended on the thread that it runs on.
+    Self.on(loop) { old?.invalidate() }
+  }
+
+  @objc private func pause() { setForeground(false) }
+
+  @objc private func resume() { setForeground(true) }
+
+  private func setForeground(_ on: Bool) {
+    lock.lock()
+    foreground = on
+    let current = link
+    let loop = runLoop
+    lock.unlock()
+    Self.on(loop) { [weak self] in
+      guard let self = self else { return }
+      self.lock.lock()
+      current?.isPaused = !self.foreground
+      self.last = 0
+      self.lock.unlock()
+    }
+  }
+
+  private static func on(_ loop: CFRunLoop?, _ block: @escaping () -> Void) {
+    guard let loop = loop else { return }
+    CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, block)
+    CFRunLoopWakeUp(loop)
+  }
+
+  @objc private func onFrame(_ link: CADisplayLink) {
+    let now = link.timestamp
+    lock.lock()
+    defer { lock.unlock() }
+    let delta = now - last
+    let first = last == 0
+    last = now
+    if first || delta <= 0 || delta > Self.pauseSeconds {
+      windowTime = 0
+      windowFrames = 0
+      return
+    }
+    frames += 1
+    frameTime += delta
+    windowFrames += 1
+    windowTime += delta
+    if windowTime >= 1.0 {
+      let fps = Double(windowFrames) / windowTime
+      if minFps == 0 || fps < minFps { minFps = fps }
+      if fps > maxFps { maxFps = fps }
+      windowTime = 0
+      windowFrames = 0
+    }
+  }
+
+  /// The rate since the last call.
+  func take() -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    var out: [String: Any] = [:]
+    if frameTime > 0 { out["js_refresh_rate_avg"] = Double(frames) / frameTime }
+    if minFps > 0 { out["js_refresh_rate_min"] = minFps }
+    if maxFps > 0 { out["js_refresh_rate_max"] = maxFps }
+    frames = 0
+    frameTime = 0
+    windowTime = 0
+    windowFrames = 0
+    minFps = 0
+    maxFps = 0
+    return out
+  }
+}
+
+// MARK: - Device state
+
+/// The state of the device that changes while the app runs. UIKit gives it
+/// on the main thread only, so JS gets the last values that were read.
+final class DeviceStateReader {
+  private let lock = NSLock()
+  // Guarded by `lock`.
+  private var values: [String: Any] = [:]
+  private var subtype: String?
+  private var reading = false
+  private let queue = DispatchQueue(label: "ai.oodle.rum.device", qos: .utility)
+  /// Made on `queue`, on the first cellular read: it starts a connection to a system process.
+  private lazy var telephony = CTTelephonyNetworkInfo()
+
+  func current() -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    var out = values
+    if let subtype = subtype { out["cellularSubtype"] = subtype }
+    return out
+  }
+
+  func refresh(cellular: Bool) {
+    lock.lock()
+    let busy = reading
+    reading = true
+    lock.unlock()
+    if busy { return }
+    DispatchQueue.main.async {
+      let device = UIDevice.current
+      // Without this, iOS gives no battery level.
+      if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+      var new: [String: Any] = [
+        "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        "screenBrightness": Double(UIScreen.main.brightness),
+      ]
+      // -1 when it is not known, as on the simulator.
+      if device.batteryLevel >= 0 { new["batteryLevel"] = Double(device.batteryLevel) }
+      self.queue.async {
+        let type = cellular ? self.cellularSubtype() : nil
+        self.lock.lock()
+        self.values = new
+        self.subtype = type
+        self.reading = false
+        self.lock.unlock()
+      }
+    }
+  }
+
+  /// `network.connection.subtype` of OpenTelemetry.
+  private func cellularSubtype() -> String? {
+    guard let technologies = telephony.serviceCurrentRadioAccessTechnology else { return nil }
+    let data = telephony.dataServiceIdentifier.flatMap { technologies[$0] }
+    guard let technology = data ?? technologies.values.first else { return nil }
+    if technology == CTRadioAccessTechnologyNR { return "nr" }
+    if technology == CTRadioAccessTechnologyNRNSA { return "nrnsa" }
+    switch technology {
+    case CTRadioAccessTechnologyLTE: return "lte"
+    case CTRadioAccessTechnologyWCDMA: return "umts"
+    case CTRadioAccessTechnologyHSDPA: return "hsdpa"
+    case CTRadioAccessTechnologyHSUPA: return "hsupa"
+    case CTRadioAccessTechnologyGPRS: return "gprs"
+    case CTRadioAccessTechnologyEdge: return "edge"
+    case CTRadioAccessTechnologyeHRPD: return "ehrpd"
+    case CTRadioAccessTechnologyCDMA1x: return "cdma2000_1xrtt"
+    case CTRadioAccessTechnologyCDMAEVDORev0: return "evdo_0"
+    case CTRadioAccessTechnologyCDMAEVDORevA: return "evdo_a"
+    case CTRadioAccessTechnologyCDMAEVDORevB: return "evdo_b"
+    default: return nil
+    }
   }
 }

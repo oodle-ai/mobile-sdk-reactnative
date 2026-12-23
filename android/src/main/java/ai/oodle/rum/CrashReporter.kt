@@ -35,7 +35,7 @@ object CrashReporter {
     // unguarded: it must pass the crash on; its SDK part is in the try below.
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       try {
-        if (!alreadyReportedByJs(error, storage)) write(dir, thread, error)
+        if (!alreadyReportedByJs(error, storage)) write(dir, thread, error, context.packageName)
       } catch (_: Throwable) {
         // the app's own handler must still run
       }
@@ -78,7 +78,7 @@ object CrashReporter {
     return out
   }
 
-  private fun write(dir: File, thread: Thread, error: Throwable) {
+  private fun write(dir: File, thread: Thread, error: Throwable, process: String) {
     val root = causes(error).last()
     val stack = Log.getStackTraceString(error).let { if (it.length > MAX_STACK_CHARS) it.substring(0, MAX_STACK_CHARS) else it }
     val json = JSONObject()
@@ -90,6 +90,15 @@ object CrashReporter {
     // line first gave all the crashes of one thread one issue.
     json.put("stack", "$stack\nThread: ${thread.name}")
     json.put("source", "android")
+    json.put("meta", JSONObject().put("process", process))
+    writeFile(dir, json)
+    // The crash is on disk now. The threads take memory and time, and an
+    // app that ran out of memory can fail here.
+    json.put("threads", ThreadStacks.ofProcess(thread))
+    writeFile(dir, json)
+  }
+
+  private fun writeFile(dir: File, json: JSONObject) {
     // A file cut short by the end of the process cannot be read, and
     // consume() deletes it: the crash is lost. The rename is atomic.
     val tmp = File(dir, "$CRASH_FILE.tmp")
