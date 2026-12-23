@@ -75,6 +75,11 @@ if [ "$REFERENCE_V2" = 1 ]; then
     mv -f "$source.new" "$source"
   done
 fi
+# The old activesupport that this template needs calls json with an option
+# that json 3 does not have, and `pod install` then stops.
+if grep -q "'activesupport'.*'< 7.1.0'" Gemfile && ! grep -q "gem 'json'" Gemfile; then
+  printf "\ngem 'json', '< 3'\n" >> Gemfile
+fi
 # The second reporter's own file replaces the one that starts none.
 if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then
   cp "$REPO/fixtures/fieldwork-expo/src/telemetry/second.ts" src/telemetry/second.ts
