@@ -59,6 +59,26 @@ function scenarioSession(name) {
   return armed[0]?.session_id;
 }
 
+/** The stack of a native crash, its other threads and, on iOS, the images that symbolicate it. */
+function checkCrashDetail(name, crash) {
+  const list = (field) => {
+    try {
+      return JSON.parse(crash?.[field] ?? '[]');
+    } catch {
+      return [];
+    }
+  };
+  const threads = list('error_threads');
+  const others = threads.filter((t) => !t.crashed && t.stack);
+  check(String(crash?.exception_stacktrace ?? '').trim() !== '', `scenario ${name}: the crash has a stack`);
+  check(threads.filter((t) => t.crashed).length === 1, `scenario ${name}: one thread of the crash is the crashed one`);
+  check(others.length > 0, `scenario ${name}: the crash has the stacks of other threads (${others.length})`);
+  if (platform === 'ios') {
+    const images = list('error_binary_images').filter((i) => i.uuid && i.load_address);
+    check(images.some((i) => i.is_system === false), `scenario ${name}: the crash has the binary image of the app (${images.length} images)`);
+  }
+}
+
 /** Reference SDK uploads made during a scenario run and the start after it. */
 const referenceBodies = (name) =>
   reference
@@ -80,6 +100,7 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE)) {
     );
   } else {
     check(crash?.error_source === 'native', `scenario ${name}: the crash comes from native code (${crash?.error_source})`);
+    checkCrashDetail(name, crash);
   }
   // A retry has no reference check of its own: it is part of the js-fatal check.
   if (isJsFatal(name) && name !== 'js-fatal') continue;

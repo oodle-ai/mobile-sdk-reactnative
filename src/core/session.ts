@@ -8,6 +8,14 @@ export const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 /** A session never lasts longer than this. */
 export const SESSION_MAX_DURATION_MS = 4 * 60 * 60 * 1000;
 
+/** Why a session started. */
+export type SessionStartReason =
+  | 'app_launch'
+  | 'background_launch'
+  | 'inactivity_timeout'
+  | 'max_duration'
+  | 'explicit_stop';
+
 export interface SessionData {
   id: string;
   createdAt: number;
@@ -22,10 +30,16 @@ export interface SessionData {
   started: boolean;
   /** The session this one followed (`session.previous_id`), if any. */
   previousId?: string;
+  startReason?: SessionStartReason;
 }
 
 let current: SessionData | null = null;
 let loaded = false;
+/** The current session is one of this process, not the saved one of the last launch. */
+let startedHere = false;
+/** stopSession() ended the current session. */
+let stopped = false;
+let inForeground: () => boolean = () => true;
 let sessionRate = 100;
 let replayRate = 100;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -34,6 +48,17 @@ const renewListeners: Array<(s: SessionData, previous: SessionData | null) => vo
 export function setSampleRates(session: number, replay: number) {
   sessionRate = session;
   replayRate = replay;
+}
+
+/** Tells if the app is on screen when its first session starts. */
+export function setForegroundProbe(fn: () => boolean) {
+  inForeground = fn;
+}
+
+function startReason(now: number): SessionStartReason {
+  if (!startedHere || !current) return inForeground() ? 'app_launch' : 'background_launch';
+  if (stopped) return 'explicit_stop';
+  return now - current.lastActivity > SESSION_TIMEOUT_MS ? 'inactivity_timeout' : 'max_duration';
 }
 
 function roll(rate: number): boolean {
@@ -108,6 +133,9 @@ export function onSessionRenew(
 
 function renew(now: number): SessionData {
   const previous = current;
+  const reason = startReason(now);
+  startedHere = true;
+  stopped = false;
   const sampled = roll(sessionRate);
   current = {
     id: uuid(),
@@ -121,6 +149,7 @@ function renew(now: number): SessionData {
     replaySegmentSeq: 0,
     started: false,
     previousId: previous?.id,
+    startReason: reason,
   };
   write();
   for (const fn of renewListeners) {
@@ -195,6 +224,7 @@ export function isSessionExpired(now = Date.now()): boolean {
 export function stopSession() {
   if (current) {
     current.lastActivity = 0;
+    stopped = true;
     write();
   }
 }
@@ -247,5 +277,8 @@ export function resetSessionState() {
   saveTimer = null;
   current = null;
   loaded = false;
+  startedHere = false;
+  stopped = false;
+  inForeground = () => true;
   renewListeners.length = 0;
 }

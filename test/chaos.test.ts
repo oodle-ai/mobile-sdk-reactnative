@@ -73,10 +73,16 @@ const healthyNative: Record<string, (...a: never[]) => unknown> = {
   consumePendingCrash: () => null,
   startWatchdog: () => true,
   stopWatchdog: () => true,
-  drainNativeEvents: () => JSON.stringify([{ type: 'anr', timestamp: Date.now(), duration_ms: 5200, stack: 'at main' }]),
+  drainNativeEvents: () =>
+    JSON.stringify([
+      { type: 'anr', timestamp: Date.now(), duration_ms: 5200, stack: 'at main', threads: [{ name: 'main', crashed: true, stack: 'at main' }] },
+      { type: 'long_task', timestamp: Date.now(), duration_ms: 300, frozen: false },
+    ]),
+  setLongTaskThreshold: () => true,
+  getDeviceState: () => JSON.stringify({ batteryLevel: 0.5, lowPowerMode: false, carrierName: 'Carrier' }),
   startVitals: () => true,
   stopVitals: () => true,
-  collectVitals: () => JSON.stringify({ refresh_rate_avg: 60, memory_avg_bytes: 1e8 }),
+  collectVitals: () => JSON.stringify({ refresh_rate_avg: 60, memory_avg_bytes: 1e8, slow_frame_ms: 40, slow_frames: [[Date.now(), 40]] }),
   getConnectivity: () => 'wifi',
   captureWireframes: async () =>
     JSON.stringify({

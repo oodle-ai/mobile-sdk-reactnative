@@ -99,7 +99,7 @@ ENDS=(background return kill)
 # had not written to disk yet. The `taps` check is for the taps that the
 # SDK finds, not for what a kill just after a tap loses. With the shipped
 # settings a queued event waits up to 5 s in memory.
-TAP_SETTLE_S="${TAP_SETTLE_S:-5}"
+TAP_SETTLE_S="${TAP_SETTLE_S:-8}"
 
 # set_scenario <name> <seed> [order] [fetch]
 set_scenario() {

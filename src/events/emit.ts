@@ -1,8 +1,9 @@
 import { getConfig } from '../core/config';
 import { getConsent } from '../core/consent';
-import { baseContext } from '../core/context';
+import { baseContext, deviceStateFields } from '../core/context';
 import { uuid } from '../core/ids';
 import { logger } from '../core/logger';
+import { getDeviceInfo } from '../core/native';
 import { tryConsume } from '../core/rate-limiter';
 import {
   claimSessionStart,
@@ -38,11 +39,18 @@ export function setViewCounter(fn: (data: EventData) => void) {
   viewCounter = fn;
 }
 
-let errorObserver: ((data: EventData) => void) | null = null;
+let eventObserver: ((data: EventData, at: number) => void) | null = null;
 
-/** The open tap learns of each error that is sent (held-tap.ts). */
-export function setErrorObserver(fn: (data: EventData) => void) {
-  errorObserver = fn;
+/** The open tap learns of each error and long task that is sent (held-tap.ts). */
+export function setEventObserver(fn: (data: EventData, at: number) => void) {
+  eventObserver = fn;
+}
+
+/** What each error has: its layer, and its time since the app started. */
+export function errorFields(at: number, processStartMs = getDeviceInfo().processStartMs): EventData {
+  const out: EventData = { error_source_type: 'react-native' };
+  if (processStartMs > 0 && at >= processStartMs) out.error_time_since_app_start_ms = Math.round(at - processStartMs);
+  return out;
 }
 
 function applyBeforeSend(event: EventData): EventData | null {
@@ -91,29 +99,39 @@ function finishEvent(built: EventData): EventData | null {
   return event;
 }
 
-/** Builds an event on the current context and queues it. */
-export function emit(data: EventData, activity = true) {
-  if (!canRecord()) return;
+/**
+ * Builds an event on the current context and queues it. `at` is the
+ * device time it started, when that is not now. Gives the queued event, or
+ * null when it is not sent.
+ */
+export function emit(data: EventData, activity = true, at = Date.now()): EventData | null {
+  if (!canRecord()) return null;
   // Background work does not start a session after the last one ended.
-  if (!activity && isSessionExpired()) return;
-  if (!getSession(activity).sampled) return;
-  if (isServerRateLimited('events')) return;
+  if (!activity && isSessionExpired()) return null;
+  if (!getSession(activity).sampled) return null;
+  if (isServerRateLimited('events')) return null;
   const type = String(data.event_type ?? '');
   // A crash is the event a storm of errors leads to, and the one most
   // needed: it is never rate limited.
   if (RATE_LIMITED.has(type) && data.error_is_crash !== 1) {
     if (isServerRateLimited(type) || !tryConsume(type)) {
       incrTelemetry('events_rate_limited');
-      return;
+      return null;
     }
   }
   // Before the error is counted: a crash sends the open tap first.
-  if (type === 'error') errorObserver?.(data);
+  if (type === 'error' || type === 'long_task') eventObserver?.(data, at);
   incrementSessionCount(type);
   viewCounter?.(data);
-  const built: EventData = { log_record_uid: uuid(), ...baseContext(activity), ...data };
+  const built: EventData = {
+    log_record_uid: uuid(),
+    ...baseContext(activity),
+    ...(type === 'error' ? { ...deviceStateFields(), ...errorFields(at) } : null),
+    ...data,
+  };
   const event = finishEvent(built);
   if (event) enqueue(EVENTS_BATCH_KEY, event);
+  return event;
 }
 
 /** The session a view belongs to, and whether this update closes the view. */
@@ -144,8 +162,10 @@ export function emitViewUpdate(data: EventData, owner: ViewOwner) {
   const built: EventData = {
     log_record_uid: uuid(),
     ...baseContext(false),
+    ...deviceStateFields(),
     ...data,
     session_id: owner.sessionId,
+    session_is_active: live ? 1 : 0,
   };
   if (data.view_update_seq === 1) built.view_is_new = 1;
   const event = finishEvent(built);

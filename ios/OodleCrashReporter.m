@@ -1,4 +1,5 @@
 #import "OodleCrashReporter.h"
+#import "OodleThreads.h"
 
 #import <execinfo.h>
 #import <fcntl.h>
@@ -19,6 +20,9 @@
 
 static NSString *const kExceptionFile = @"crash-exception.json";
 static NSString *const kSignalFile = @"crash-signal.txt";
+/// The other threads and the images, for either file. Written after it: a
+/// report without threads is better than none.
+static NSString *const kThreadsFile = @"crash-threads.txt";
 /// Written by the hang watchdog while the main thread is blocked.
 static NSString *const kHangFile = @"crash-hang.json";
 /// Written by the JS fatal error handler just before it rethrows.
@@ -32,6 +36,11 @@ static const int kSignalCount = sizeof(kSignals) / sizeof(kSignals[0]);
 // The signal handler may only use async-signal-safe calls, so the file
 // path is prepared before any signal arrives.
 static char gSignalPath[1024];
+static char gThreadsPath[1024];
+/// An earlier handler dealt with a signal and the app went on (a VM, a
+/// memory probe). Such signals can come often, and a walk of all threads
+/// at each of them would slow the app.
+static volatile sig_atomic_t gRecovered = 0;
 static struct sigaction gPrevious[NSIG];
 /// Set when the uncaught NSException handler wrote its report. The abort()
 /// that follows then writes no signal crash.
@@ -212,7 +221,15 @@ static bool IsFaultLoop(FaultSlot *slot, uintptr_t pc, uintptr_t address)
   return slot->at != 0 && slot->pc == pc && slot->address == address && NowNanos() - slot->at < kLoopNanos;
 }
 
-static void WriteSignalFile(int sig, void *context)
+static void WriteThreadsFile(void)
+{
+  int fd = open(gThreadsPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return;
+  OodleThreadsWrite(fd);
+  close(fd);
+}
+
+static void WriteSignalFile(int sig, siginfo_t *info, void *context, bool withThreads)
 {
   // An uncaught NSException ends in abort(); its report is already written.
   if (gHandled) return;
@@ -223,6 +240,13 @@ static void WriteSignalFile(int sig, void *context)
   WriteAll(fd, "\ntime ");
   WriteNumber(fd, (long)time(NULL));
   WriteAll(fd, "\n");
+  if (info != NULL && info->si_code != SI_USER) {
+    WriteAll(fd, "code ");
+    WriteNumber(fd, info->si_code);
+    WriteAll(fd, "\naddress ");
+    WriteNumber(fd, (long)info->si_addr);
+    WriteAll(fd, "\n");
+  }
   void *frames[66];
   int skip = 0;
   int count = StackFromContext(context, frames, 64);
@@ -235,6 +259,7 @@ static void WriteSignalFile(int sig, void *context)
   }
   backtrace_symbols_fd(frames + skip, count - skip, fd);
   close(fd);
+  if (withThreads) WriteThreadsFile();
 }
 
 /// Ends the process with the default action of the signal.
@@ -283,7 +308,7 @@ static void OodleSignalHandler(int sig, siginfo_t *info, void *context)
   // the earlier handler returned from the same fault and it came again.
   if (!hasPrevious || IsFaultLoop(slot, pc, address)) {
     slot->at = 0;
-    WriteSignalFile(sig, context);
+    WriteSignalFile(sig, info, context, true);
     EndWithDefault(sig);
     return;
   }
@@ -291,7 +316,7 @@ static void OodleSignalHandler(int sig, siginfo_t *info, void *context)
   // The earlier handler (another crash reporter, a VM, a memory probe)
   // gets the signal. The crash is written first: a crash reporter there
   // can end the process itself, and then this report is still on disk.
-  WriteSignalFile(sig, context);
+  WriteSignalFile(sig, info, context, !gRecovered);
   if (previous->sa_flags & SA_SIGINFO) {
     previous->sa_sigaction(sig, info, context);
   } else {
@@ -306,7 +331,9 @@ static void OodleSignalHandler(int sig, siginfo_t *info, void *context)
   // Otherwise the process can go on: the earlier handler dealt with the
   // signal, and a crash file would report a crash at the next start. A
   // fault that it did not fix comes again at once, and is written then.
+  gRecovered = 1;
   unlink(gSignalPath);
+  unlink(gThreadsPath);
   if (!sentBySoftware && ContextPC(context) == pc) {
     slot->pc = pc;
     slot->address = address;
@@ -333,10 +360,40 @@ static void OodleExceptionHandler(NSException *exception)
       };
       NSData *data = [NSJSONSerialization dataWithJSONObject:crash options:0 error:nil];
       [data writeToFile:[gDirectory stringByAppendingPathComponent:kExceptionFile] atomically:YES];
+      WriteThreadsFile();
     }
   } @catch (__unused NSException *ignored) {
   }
   if (gPreviousExceptionHandler) gPreviousExceptionHandler(exception);
+}
+
+/// The name of a signal code, or its number.
+static NSString *CodeName(int sig, int code)
+{
+  if (sig == SIGSEGV && code == SEGV_MAPERR) return @"SEGV_MAPERR";
+  if (sig == SIGSEGV && code == SEGV_ACCERR) return @"SEGV_ACCERR";
+  if (sig == SIGBUS && code == BUS_ADRALN) return @"BUS_ADRALN";
+  if (sig == SIGBUS && code == BUS_ADRERR) return @"BUS_ADRERR";
+  if (sig == SIGILL && code == ILL_ILLOPC) return @"ILL_ILLOPC";
+  if (sig == SIGTRAP && code == TRAP_BRKPT) return @"TRAP_BRKPT";
+  if (sig == SIGFPE && code == FPE_INTDIV) return @"FPE_INTDIV";
+  return [NSString stringWithFormat:@"%d", code];
+}
+
+/// A crash with its threads and images, as JSON.
+static NSString *_Nullable FinishReport(NSDictionary *crash, NSString *_Nullable threadsText)
+{
+  NSMutableDictionary *report = [crash mutableCopy];
+  NSMutableDictionary *meta = [NSMutableDictionary dictionary];
+  if ([crash[@"meta"] isKindOfClass:[NSDictionary class]]) [meta addEntriesFromDictionary:crash[@"meta"]];
+  meta[@"process"] = [NSProcessInfo processInfo].processName;
+  report[@"meta"] = meta;
+  id stack = crash[@"stack"];
+  if (threadsText.length > 0 && [stack isKindOfClass:[NSString class]]) {
+    [report addEntriesFromDictionary:[OodleThreads reportFromText:threadsText crashedStack:stack]];
+  }
+  NSData *data = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
+  return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
 }
 
 static NSString *SignalName(int sig)
@@ -362,6 +419,10 @@ static NSString *SignalName(int sig)
     gDirectory = [directory copy];
     NSString *signalPath = [directory stringByAppendingPathComponent:kSignalFile];
     strlcpy(gSignalPath, signalPath.fileSystemRepresentation, sizeof(gSignalPath));
+
+    NSString *threadsPath = [directory stringByAppendingPathComponent:kThreadsFile];
+    strlcpy(gThreadsPath, threadsPath.fileSystemRepresentation, sizeof(gThreadsPath));
+    OodleThreadsInstall();
 
     gPreviousExceptionHandler = NSGetUncaughtExceptionHandler();
     NSSetUncaughtExceptionHandler(&OodleExceptionHandler);
@@ -398,22 +459,38 @@ static NSString *SignalName(int sig)
   NSFileManager *fm = [NSFileManager defaultManager];
   NSString *exceptionPath = [directory stringByAppendingPathComponent:kExceptionFile];
   NSString *signalPath = [directory stringByAppendingPathComponent:kSignalFile];
+  NSString *threadsPath = [directory stringByAppendingPathComponent:kThreadsFile];
+  // A thread name can have bytes that are not UTF-8.
+  NSData *threadsData = [NSData dataWithContentsOfFile:threadsPath];
+  NSString *threads = nil;
+  if (threadsData != nil) {
+    threads = [[NSString alloc] initWithData:threadsData encoding:NSUTF8StringEncoding]
+                  ?: [[NSString alloc] initWithData:threadsData encoding:NSISOLatin1StringEncoding];
+  }
   NSString *result = nil;
 
   NSString *exception = [NSString stringWithContentsOfFile:exceptionPath encoding:NSUTF8StringEncoding error:nil];
   if (exception.length > 0) {
-    result = exception;
+    NSData *data = [exception dataUsingEncoding:NSUTF8StringEncoding];
+    id crash = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    result = [crash isKindOfClass:[NSDictionary class]] ? FinishReport(crash, threads) ?: exception : exception;
   } else {
     NSString *raw = [NSString stringWithContentsOfFile:signalPath encoding:NSUTF8StringEncoding error:nil];
     if (raw.length > 0) {
       int sig = 0;
       double when = [[NSDate date] timeIntervalSince1970];
       NSMutableArray<NSString *> *frames = [NSMutableArray array];
+      NSMutableDictionary *meta = [NSMutableDictionary dictionary];
       for (NSString *line in [raw componentsSeparatedByString:@"\n"]) {
         if ([line hasPrefix:@"signal "]) {
           sig = [[line substringFromIndex:7] intValue];
         } else if ([line hasPrefix:@"time "]) {
           when = [[line substringFromIndex:5] doubleValue];
+        } else if ([line hasPrefix:@"code "]) {
+          meta[@"code"] = CodeName(sig, [[line substringFromIndex:5] intValue]);
+        } else if ([line hasPrefix:@"address "]) {
+          long long address = [[line substringFromIndex:8] longLongValue];
+          meta[@"address"] = [NSString stringWithFormat:@"0x%llx", (unsigned long long)address];
         } else if (line.length > 0) {
           [frames addObject:line];
         }
@@ -425,9 +502,9 @@ static NSString *SignalName(int sig)
         @"message" : [NSString stringWithFormat:@"Application crashed with %@", name],
         @"stack" : [frames componentsJoinedByString:@"\n"],
         @"source" : @"ios",
+        @"meta" : meta,
       };
-      NSData *data = [NSJSONSerialization dataWithJSONObject:crash options:0 error:nil];
-      result = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+      result = FinishReport(crash, threads);
     }
   }
   // A crash while the main thread was blocked is the reason that the app
@@ -440,6 +517,7 @@ static NSString *SignalName(int sig)
   [fm removeItemAtPath:hangPath error:nil];
   [fm removeItemAtPath:exceptionPath error:nil];
   [fm removeItemAtPath:signalPath error:nil];
+  [fm removeItemAtPath:threadsPath error:nil];
   return result;
 }
 

@@ -11,11 +11,14 @@ import { isoTime } from './clock';
 import { uuid } from './ids';
 
 const CONNECTIVITY_TTL_MS = 30_000;
+const DEVICE_STATE_TTL_MS = 30_000;
 
 let connection = 'unknown';
 let connectionCheckedAt = 0;
 let replayIdProvider: () => string = () => '';
-let cachedStatic: Record<string, string> | null = null;
+let cachedStatic: Record<string, unknown> | null = null;
+let stateFields: Record<string, unknown> = {};
+let stateReadAt = 0;
 
 export const PLATFORM = 'react-native';
 export const RUNTIME_NAME = 'React Native';
@@ -74,7 +77,42 @@ export function appBuild(): string {
   return getConfig()?.build || getDeviceInfo().appBuild || '';
 }
 
-function staticContext(): Record<string, string> {
+/** Leaves out the fields that native code did not give. */
+function known(fields: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined && v !== null && v !== '' && !(typeof v === 'number' && !isFinite(v))) out[k] = v;
+  }
+  return out;
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+const positive = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined);
+const share = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? Math.round(v * 100) / 100 : undefined);
+
+/**
+ * The battery, the brightness and the cellular network, on views and
+ * errors. Native code gives the values that it has and reads them again on
+ * a thread of its own, so this does not block the JS thread. The first read
+ * of a run can be empty.
+ */
+export function deviceStateFields(): Record<string, unknown> {
+  const now = Date.now();
+  if (stateReadAt > 0 && now - stateReadAt < DEVICE_STATE_TTL_MS) return stateFields;
+  const s = native.getDeviceState();
+  stateFields = known({
+    device_battery_level: share(s.batteryLevel),
+    device_low_power_mode: s.lowPowerMode === true ? 1 : undefined,
+    device_screen_brightness: share(s.screenBrightness),
+    network_connection_subtype: text(s.cellularSubtype),
+    network_carrier_name: text(s.carrierName),
+  });
+  // An empty answer is not kept: native code has the values a moment later.
+  stateReadAt = Object.keys(stateFields).length > 0 ? now : 0;
+  return stateFields;
+}
+
+function staticContext(): Record<string, unknown> {
   if (cachedStatic) return cachedStatic;
   const d = getDeviceInfo();
   const c = getConfig();
@@ -101,6 +139,16 @@ function staticContext(): Record<string, string> {
     user_agent_original:
       `${service}/${version} (${d.osName} ${d.osVersion}; ${d.brand} ${d.model}) ` +
       `ReactNative/${rnVersion()} oodle-rn/${SDK_VERSION}`,
+    ...known({
+      host_arch: text(d.arch),
+      device_memory_total_bytes: positive(d.totalMemoryBytes),
+      device_cpu_count: positive(d.cpuCount),
+      device_is_low_ram: d.lowRam === true ? 1 : undefined,
+      device_time_zone: text(d.timeZone),
+      device_locales: Array.isArray(d.locales) ? d.locales.filter((l) => typeof l === 'string').join(',') : undefined,
+      os_build_id: text(d.osBuild),
+      session_sample_rate: c?.sessionSampleRate,
+    }),
   };
   return cachedStatic;
 }
@@ -122,6 +170,7 @@ export function baseContext(activity: boolean): Record<string, unknown> {
   const ctx: Record<string, unknown> = {
     ...staticContext(),
     session_id: session.id,
+    ...(session.startReason ? { session_start_reason: session.startReason } : null),
     ...userFields(),
     timestamp: isoTime(),
     app_screen_name: view?.name ?? '',
@@ -165,6 +214,7 @@ export function saveLastContext(opts: { sync?: boolean } = {}) {
     tags: getTags(),
     version: appVersion(),
     app_build_id: appBuild(),
+    process_start_ms: getDeviceInfo().processStartMs,
   });
 }
 
@@ -177,6 +227,8 @@ export interface LastContext {
   tags: Record<string, string>;
   version: string;
   app_build_id: string;
+  /** When the process of that run started, or 0. */
+  process_start_ms?: number;
   /** The name that version 0.1.0 saved the build under. */
   app_build?: string;
 }
@@ -185,13 +237,15 @@ export function loadLastContext(): LastContext | null {
   return storage.getJSON<LastContext | null>(LAST_CONTEXT_KEY, null);
 }
 
-export function staticFields(): Record<string, string> {
+export function staticFields(): Record<string, unknown> {
   return staticContext();
 }
 
 /** Test hook. */
 export function resetContext() {
   cachedStatic = null;
+  stateFields = {};
+  stateReadAt = 0;
   connection = 'unknown';
   connectionCheckedAt = 0;
   replayIdProvider = () => '';

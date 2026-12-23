@@ -160,6 +160,16 @@ RCT_EXPORT_MODULE()
   return [OodleRumImpl.shared drainNativeEvents];
 }
 
+- (NSNumber *)setLongTaskThreshold:(double)thresholdMs
+{
+  return @([OodleRumImpl.shared setLongTaskThreshold:thresholdMs]);
+}
+
+- (NSString *)getDeviceState
+{
+  return [OodleRumImpl.shared deviceState];
+}
+
 - (NSNumber *)startVitals
 {
   return @([OodleRumImpl.shared startVitals]);

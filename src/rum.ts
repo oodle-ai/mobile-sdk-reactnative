@@ -17,6 +17,7 @@ import {
   isSessionSampled,
   onSessionRenew,
   peekSession,
+  setForegroundProbe,
   setSampleRates,
   stopSession as endSession,
 } from './core/session';
@@ -43,6 +44,7 @@ import {
   installErrorTracking,
   reportPendingCrash,
 } from './events/errors';
+import { endSettlingTap, releaseTap } from './events/held-tap';
 import { installLifecycle, isForeground } from './events/lifecycle';
 import { startLongTaskTracking, stopLongTaskTracking } from './events/longtasks';
 import { installPressTracking } from './events/press-tracking';
@@ -104,8 +106,11 @@ function syncCollectors() {
       else native.stopWatchdog();
     }
     if (config.vitals) {
-      if (on) native.startVitals();
-      else native.stopVitals();
+      // The long tasks of the main thread come from the frames that vitals see.
+      if (on) {
+        native.setLongTaskThreshold(config.longTaskThresholdMs);
+        native.startVitals();
+      } else native.stopVitals();
     }
   }
   if (on && isForeground()) startLongTaskTracking();
@@ -156,7 +161,9 @@ function initUnchecked(input: OodleRumConfig): boolean {
     syncRecording();
     syncCollectors();
   });
+  setForegroundProbe(isForeground);
   views.onViewStart(() => onViewChanged());
+  if (hasNative()) views.setBeforeViewEnd(drainNativeEvents);
 
   // The crash report reads the context the last run saved, so it goes
   // before anything in this run saves a new one.
@@ -300,9 +307,14 @@ export const OodleRum = guardApi(
     /** Ends the session. The next view or event starts a new one. */
     stopSession() {
       whenReady(() => {
-        views.stopView();
+        // What still belongs to the session goes first: an event after its
+        // end would start a new one. The view then closes on the session,
+        // which is no longer active.
+        releaseTap();
+        drainNativeEvents();
         flushReplay();
         endSession();
+        views.stopView();
       });
     },
 
@@ -329,6 +341,7 @@ export const OodleRum = guardApi(
     flush() {
       if (!initialized) return;
       drainNativeEvents();
+      endSettlingTap();
       views.flushActiveView();
       flushReplay();
       flushTransport();

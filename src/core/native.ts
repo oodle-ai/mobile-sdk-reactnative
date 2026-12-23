@@ -17,6 +17,29 @@ export interface DeviceInfo {
   locale: string;
   /** Wall clock time the process started, or 0 when unknown. */
   processStartMs: number;
+  // Not from native code that is older than this JS (an OTA update).
+  /** iOS started the process before the user opened the app. */
+  prewarmed?: boolean;
+  /** `host.arch` of OpenTelemetry: arm64, arm32, amd64, x86. */
+  arch?: string;
+  totalMemoryBytes?: number;
+  cpuCount?: number;
+  lowRam?: boolean;
+  timeZone?: string;
+  locales?: string[];
+  osBuild?: string;
+}
+
+/** The state of the device that changes while the app runs. Native code leaves out what it does not know. */
+export interface DeviceState {
+  /** 0 to 1. */
+  batteryLevel?: number;
+  lowPowerMode?: boolean;
+  /** 0 to 1. */
+  screenBrightness?: number;
+  /** `network.connection.subtype` of OpenTelemetry (lte, nr), on a cellular network. */
+  cellularSubtype?: string;
+  carrierName?: string;
 }
 
 export interface NativeVitals {
@@ -27,17 +50,37 @@ export interface NativeVitals {
   memory_avg_bytes?: number;
   memory_max_bytes?: number;
   cpu_ms_per_sec?: number;
+  /** The frame rate of the JS thread. */
+  js_refresh_rate_avg?: number;
+  js_refresh_rate_min?: number;
+  js_refresh_rate_max?: number;
+  /** The time of all slow and frozen frames. */
+  slow_frame_ms?: number;
+  /** The first slow and frozen frames: [start (wall clock, ms), duration (ms)]. */
+  slow_frames?: unknown;
 }
 
-export interface NativeEvent {
-  type: 'anr' | 'app_hang' | 'memory_warning';
+/** The detail that native code adds to a crash, an ANR or a hang. */
+export interface NativeCrashDetail {
+  /** Each thread: { name, crashed, state?, stack }. */
+  threads?: unknown;
+  /** iOS: the images that the stacks name: { name, uuid, arch, load_address, max_address, is_system }. */
+  binary_images?: unknown;
+  /** { signal?, code?, address?, process?, truncated? } */
+  meta?: unknown;
+}
+
+export interface NativeEvent extends NativeCrashDetail {
+  type: 'anr' | 'app_hang' | 'memory_warning' | 'long_task';
   timestamp: number;
   duration_ms?: number;
   message?: string;
   stack?: string;
+  /** A long task that was a frozen frame. */
+  frozen?: boolean;
 }
 
-export interface NativeCrash {
+export interface NativeCrash extends NativeCrashDetail {
   timestamp: number;
   type: string;
   message: string;
@@ -246,6 +289,10 @@ export const native = {
     parseObjects(call((m) => m.drainNativeEvents(), '[]')).filter(
       (e) => typeof e.type === 'string' && typeof e.timestamp === 'number',
     ) as unknown as NativeEvent[],
+  setLongTaskThreshold: (ms: number) =>
+    call((m) => (typeof m.setLongTaskThreshold === 'function' ? m.setLongTaskThreshold(ms) : false), false),
+  getDeviceState: (): DeviceState =>
+    (parseObject(call((m) => (typeof m.getDeviceState === 'function' ? m.getDeviceState() : null), null)) ?? {}) as DeviceState,
   startVitals: () => call((m) => m.startVitals(), false),
   stopVitals: () => call((m) => (typeof m.stopVitals === 'function' ? m.stopVitals() : false), false),
   collectVitals: (): NativeVitals => (parseObject(call((m) => m.collectVitals(), '{}')) ?? {}) as NativeVitals,

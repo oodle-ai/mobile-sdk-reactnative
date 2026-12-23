@@ -35,11 +35,23 @@ export interface Spec extends TurboModule {
   /** Returns and clears the native events since the last call. JSON array. */
   drainNativeEvents(): string;
 
+  /**
+   * A block of the main thread this long is a long task, while vitals run.
+   * 0 reports none. drainNativeEvents() gives them.
+   */
+  setLongTaskThreshold(thresholdMs: number): boolean;
+
   startVitals(): boolean;
   /** Stops frame and memory sampling until the next startVitals. */
   stopVitals(): boolean;
   /** Returns and resets frame, memory and CPU stats. JSON object. */
   collectVitals(): string;
+
+  /**
+   * Battery, brightness, low power mode and cellular network. JSON object.
+   * Gives the last values, and reads new ones on another thread.
+   */
+  getDeviceState(): string;
 
   /** wifi, cellular, ethernet, other, none or unknown. */
   getConnectivity(): string;

@@ -1,8 +1,9 @@
 import { appBuild, loadLastContext, saveLastContext, staticFields } from '../core/context';
 import { LOG_PREFIX } from '../core/logger';
-import { native, storage, type NativeCrash } from '../core/native';
+import { getDeviceInfo, native, storage, type NativeCrash, type NativeCrashDetail } from '../core/native';
 import { holdSends, persistOutbox } from '../core/transport';
-import { attributesJSON, emit, emitRaw } from './emit';
+import { attributesJSON, emit, emitRaw, errorFields } from './emit';
+import { flushActiveView } from './views';
 import { isoTime } from '../core/clock';
 import { guard, guarded } from '../core/guard';
 
@@ -135,6 +136,8 @@ function handleGlobalError(error: unknown, isFatal?: boolean) {
   guard(() => {
     if (record) addError(error, undefined, 'source', Boolean(isFatal));
     if (isFatal && record) {
+      // The last update of the view has the crash in its counts.
+      guard(flushActiveView);
       // The marker only after the crash is recorded: it makes the next
       // start drop the native copy of this crash.
       storage.set(JS_CRASH_MARKER_KEY, String(Date.now()));
@@ -282,6 +285,45 @@ export function isNativeCopyOfJsFatal(crash: NativeCrash, jsFatalAt: number): bo
   );
 }
 
+/** The most characters of JSON that the threads and the images of a report take. */
+const MAX_THREADS_CHARS = 80_000;
+const MAX_IMAGES_CHARS = 30_000;
+
+/** The first items of a list whose JSON fits in `max` characters. */
+function jsonWithin(list: unknown, max: number): { json: string; cut: boolean } {
+  if (!Array.isArray(list) || list.length === 0) return { json: '', cut: false };
+  const parts: string[] = [];
+  let size = 2;
+  for (const item of list) {
+    const s = JSON.stringify(item);
+    if (typeof s !== 'string') continue;
+    if (size + s.length + 1 > max) return { json: parts.length ? `[${parts.join(',')}]` : '', cut: true };
+    parts.push(s);
+    size += s.length + 1;
+  }
+  return { json: `[${parts.join(',')}]`, cut: false };
+}
+
+/** The threads, the binary images and the signal of a native report, each as JSON in a string. */
+function detailFields(d: NativeCrashDetail): Record<string, string> {
+  const out: Record<string, string> = {};
+  const threads = jsonWithin(d.threads, MAX_THREADS_CHARS);
+  const images = jsonWithin(d.binary_images, MAX_IMAGES_CHARS);
+  if (threads.json) out.error_threads = threads.json;
+  if (images.json) out.error_binary_images = images.json;
+  const meta = d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta) ? { ...d.meta } : {};
+  if (threads.cut || images.cut) Object.assign(meta, { truncated: true });
+  if (Object.keys(meta).length > 0) out.error_meta = JSON.stringify(meta);
+  return out;
+}
+
+/** The layer that a native crash came from. */
+function crashSourceType(source: NativeCrash['source']): string {
+  if (source === 'ios' || source === 'app_hang') return 'ios';
+  // The system exit record of Android: a crash in C or C++ code.
+  return source === 'native' ? 'ndk' : 'android';
+}
+
 /** Sends the native crash that ended the last run, on the session it happened in. */
 export function reportPendingCrash() {
   const crash = native.consumePendingCrash();
@@ -306,6 +348,9 @@ export function reportPendingCrash() {
     view_id: last?.view_id ?? '',
     tags: last?.tags ?? {},
     event_type: 'error',
+    ...errorFields(crash.timestamp || 0, last?.process_start_ms ?? 0),
+    error_source_type: crashSourceType(crash.source),
+    ...detailFields(crash),
     exception_message: clip(crash.message || crash.type, MAX_MESSAGE_CHARS),
     exception_type: crash.type,
     exception_stacktrace: clip(crash.stack || '', MAX_STACK_CHARS),
@@ -336,11 +381,13 @@ export function drainNativeEvents() {
         exception_type: anr ? 'ANR' : 'AppHang',
         exception_stacktrace: clip(e.stack || '', MAX_STACK_CHARS),
         error_source: e.type,
+        error_source_type: anr ? 'android' : 'ios',
+        ...detailFields(e),
         error_is_crash: 0,
         error_handling: 'unhandled',
         long_task_duration_ms: e.duration_ms ?? 0,
       };
-      emit(event, false);
+      emit(event, false, e.timestamp);
     } else if (e.type === 'memory_warning') {
       const event = {
         event_type: 'error',
@@ -348,9 +395,19 @@ export function drainNativeEvents() {
         exception_message: e.message || 'Memory warning',
         exception_type: 'MemoryWarning',
         error_source: 'native',
+        error_source_type: getDeviceInfo().osName === 'Android' ? 'android' : 'ios',
         error_is_crash: 0,
       };
-      emit(event, false);
+      emit(event, false, e.timestamp);
+    } else if (e.type === 'long_task') {
+      const event = {
+        event_type: 'long_task',
+        timestamp: isoTime(e.timestamp),
+        long_task_duration_ms: e.duration_ms ?? 0,
+        thread_name: 'main',
+        long_task_is_frozen_frame: e.frozen === true ? 1 : 0,
+      };
+      emit(event, false, e.timestamp);
     }
   }
 }

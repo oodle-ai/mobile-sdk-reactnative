@@ -5,9 +5,10 @@ import { incrTelemetry } from '../core/telemetry';
 import { isOverPrivateArea } from '../replay/recorder';
 import { attributesJSON, emit } from './emit';
 import { fiberFromEvent, masksTapText, resolveTapTarget } from './tap-target';
+import { dropPress, openPress, openTap, resetScopes } from './action-scope';
 import { holdTap } from './held-tap';
 import { isPressTrackingActive } from './press-tracking';
-import { getCurrentViewInfo } from './view-state';
+import { getCurrentViewInfo, notePress } from './view-state';
 
 /** Taps on one target within this window count toward a rage tap. */
 const RAGE_WINDOW_MS = 1000;
@@ -24,6 +25,11 @@ export function addAction(name: string, attributes?: Record<string, unknown>) {
     action_name: name,
     action_type: 'custom',
     is_frustration: 0,
+    // A custom action is a moment: it has no activity of its own.
+    action_loading_time_ms: 0,
+    action_resource_count: 0,
+    action_error_count: 0,
+    action_long_task_count: 0,
   };
   const attrs = attributesJSON(attributes);
   if (attrs) data.event_attributes = attrs;
@@ -80,6 +86,8 @@ const MAX_EARLIER_TOUCHES = 4;
 const MAX_HANDLER_DEPTH = 64;
 /** When a press handler ran during the current touch, before it ended. */
 let pressedAt = -Infinity;
+/** True from the start of a touch to its end. */
+let touching = false;
 
 function isTapGesture(start: TouchPoint, end: TouchPoint): boolean {
   return end.t - start.t <= MAX_TAP_MS && Math.hypot(end.x - start.x, end.y - start.y) <= TAP_SLOP_DP;
@@ -93,6 +101,8 @@ export function touchStarted() {
   }
   waitingTouch = null;
   pressedAt = -Infinity;
+  touching = true;
+  dropPress();
 }
 
 /** True when `handler` is a press prop of the touched element or of an element above it. */
@@ -115,13 +125,20 @@ function touchHasHandler(touch: EndedTouch, handler: unknown): boolean {
  */
 export function touchEnded(startEvent: unknown, start: TouchPoint, end: TouchPoint) {
   waitingTouch = null;
-  if (!isTapGesture(start, end)) return;
+  touching = false;
+  if (!isTapGesture(start, end)) {
+    dropPress();
+    return;
+  }
   if (!isPressTrackingActive() || pressedAt >= start.t) {
     // React Native runs onPress before the touch ends: the tap happened at
     // the press, and an error that its handler sent at once is in its window.
     const at = pressedAt >= start.t ? Math.min(pressedAt, end.t) : end.t;
+    const fromPress = pressedAt >= start.t;
     pressedAt = -Infinity;
-    recordTap(startEvent, start, end, at);
+    recordTap(startEvent, start, end, at, fromPress);
+    // Not a tap after all (no target): the press caused nothing.
+    dropPress();
     return;
   }
   waitingTouch = { event: startEvent, start, end };
@@ -133,6 +150,7 @@ export function touchEnded(startEvent: unknown, start: TouchPoint, end: TouchPoi
  */
 export function pressed(handler?: unknown) {
   const now = Date.now();
+  notePress(now);
   earlierTouches = earlierTouches.filter((t) => now - t.end.t <= PRESS_MATCH_MS);
   // The oldest of the earlier touches first: queued presses run in the
   // order of their touches.
@@ -151,13 +169,20 @@ export function pressed(handler?: unknown) {
     return;
   }
   pressedAt = now;
+  if (touching && getConfig()?.trackInteractions) openPress(now);
 }
 
-/** Records a tap on what the touch hit, at `at` (the end of the touch by default). Exported for tests. */
-export function recordTap(startEvent: unknown, start: TouchPoint, end: TouchPoint, at = end.t) {
+/**
+ * Records a tap on what the touch hit, at `at` (the end of the touch by
+ * default). `fromPress`: its handler ran before the touch ended. Exported
+ * for tests.
+ */
+export function recordTap(startEvent: unknown, start: TouchPoint, end: TouchPoint, at = end.t, fromPress = false) {
   const config = getConfig();
   if (!config?.trackInteractions) return;
   if (!isTapGesture(start, end)) return;
+  // Without press tracking, the touch is the press.
+  if (!isPressTrackingActive()) notePress(at);
   let target;
   try {
     const fiber = fiberFromEvent(startEvent);
@@ -191,7 +216,8 @@ export function recordTap(startEvent: unknown, start: TouchPoint, end: TouchPoin
     base.app_screen_coordinate_y = Math.round(end.y);
   }
   // Held for the error tap window, then sent with its own time.
-  holdTap({ ...base, action_id: uuid(), action_name: target.name, action_type: 'tap', is_frustration: 0 }, at);
+  const scope = openTap(at, fromPress);
+  holdTap({ ...base, action_id: scope.id, action_name: target.name, action_type: 'tap', is_frustration: 0 }, at, scope);
   const view = getCurrentViewInfo();
   if (trackRage(`${view?.id ?? ''}:${target.name}`, end.t)) {
     emit({
@@ -269,5 +295,7 @@ export function resetActions() {
   waitingTouch = null;
   earlierTouches = [];
   pressedAt = -Infinity;
+  touching = false;
+  resetScopes();
   operations.clear();
 }

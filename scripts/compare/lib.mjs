@@ -31,6 +31,8 @@ export function fromOodle(e) {
     trace: e.trace_id,
     time_spent_ms: e.view_time_spent_ms,
     duration_ms: e.long_task_duration_ms,
+    // The thread of a long task: main or javascript.
+    thread: e.thread_name,
     ts: Date.parse(e.timestamp),
   };
 }

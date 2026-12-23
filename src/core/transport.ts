@@ -371,12 +371,41 @@ export function buildEnvelope(
   return lines.join('\n');
 }
 
+/**
+ * Items that are queued but not complete: a tap whose requests are still
+ * open. A flush leaves them in the queue. The outbox holds them as other
+ * queued items, so an app that ends loses only what was still to come.
+ */
+const openItems = new Set<Payload>();
+
+/** Keeps a queued item out of each flush until closeItem(). */
+export function keepItemOpen(item: Payload) {
+  openItems.add(item);
+}
+
+/** The item is complete: the next flush sends it. */
+export function closeItem(item: Payload) {
+  if (openItems.delete(item)) scheduleFlush();
+}
+
+/** Takes the complete items of a queue. */
+function takeItems(q: Queue): Payload[] {
+  const items = q.items.splice(0);
+  q.upsertIndex.clear();
+  q.bytes = 0;
+  if (openItems.size === 0) return items;
+  const open = items.filter((i) => openItems.has(i));
+  for (const i of open) {
+    q.items.push(i);
+    q.bytes += estimateJsonBytes(i);
+  }
+  return open.length === 0 ? items : items.filter((i) => !openItems.has(i));
+}
+
 function takeQueue(key: string): Payload[] {
   const q = queues.get(key);
   if (!q || q.items.length === 0) return [];
-  q.upsertIndex.clear();
-  q.bytes = 0;
-  return q.items.splice(0);
+  return takeItems(q);
 }
 
 function takeSections(): Array<{ type: string; items: Payload[] }> {
@@ -390,9 +419,8 @@ function takeSections(): Array<{ type: string; items: Payload[] }> {
     if (key === SPANS_BATCH_KEY) continue;
     const q = queues.get(key)!;
     if (q.items.length === 0) continue;
-    sections.push({ type: key, items: q.items.splice(0) });
-    q.upsertIndex.clear();
-    q.bytes = 0;
+    const items = takeItems(q);
+    if (items.length > 0) sections.push({ type: key, items });
   }
   return sections;
 }
@@ -965,6 +993,7 @@ export function restoreOutbox() {
 
 /** Drops everything queued, held and persisted (consent withdrawn). */
 export function clearAll() {
+  openItems.clear();
   for (const q of queues.values()) {
     q.items.length = 0;
     q.upsertIndex.clear();
@@ -997,6 +1026,7 @@ export function resetTransport() {
   for (const t of [retryTimer, flushTimer, persistTimer, queuePersistTimer]) if (t) clearTimeout(t);
   retryTimer = flushTimer = persistTimer = queuePersistTimer = null;
   queues.clear();
+  openItems.clear();
   retryQueue = [];
   retryBytes = 0;
   outboxOnDisk = outboxHasHeld = false;

@@ -107,10 +107,10 @@ OodleSessionReplay.start() / .stop() / .isRecording()
 | `allowedTracingUrls` | `[]` | Hosts, URL prefixes, RegExps or functions; `{ match, propagators }` picks `tracecontext`, `b3`, `b3multi`, `datadog`. A URL prefix matches where a host or path part ends: `https://api.example.com` does not match `https://api.example.com.evil.net` |
 | `traceSampleRate` | `100` | Percentage of traced requests marked as sampled |
 | `sendClientSpans` | `true` | A client span to Oodle APM for each sampled request that gets trace headers. See [Traces](#traces) |
-| `nativeCrashReporting` | `true` | JVM exceptions (Android), NSExceptions and fatal signals (iOS) |
+| `nativeCrashReporting` | `true` | JVM exceptions and native signals (Android), NSExceptions and fatal signals (iOS), with the stacks of all threads. Android gives the stack of a native signal from Android 12 |
 | `trackAnrs` / `anrThresholdMs` | `true` / 5000 Android, 2000 iOS | Main thread watchdog. On iOS, an app that ends while its main thread is blocked sends the hang as a crash at the next start |
-| `longTaskThresholdMs` | `200` | JS thread block that counts as a long task, or `false` |
-| `vitals` | `true` | Refresh rate, slow and frozen frames, memory, CPU per view |
+| `longTaskThresholdMs` | `200` | Block of the JS thread that counts as a long task, or `false`. With `vitals`, also a block of the main thread (`thread_name` is `javascript` or `main`) |
+| `vitals` | `true` | Refresh rate of the screen and of the JS thread, slow and frozen frames, memory, CPU per view, and long tasks of the main thread |
 | `tags` | none | Tags on every event |
 | `sessionReplay` | on, `sampleRate: 10` | `false`, or `{ sampleRate, textAndInputPrivacy, touchPrivacy, startRecordingImmediately }`. `sampleRate` is the percentage of sampled sessions that record a replay |
 | `flushIntervalMs` | `15000` | Batch interval. The app going to the background, a crash and a full batch (50 items or 500 KB) send at once. While items wait, they are written to disk every 5 s |
