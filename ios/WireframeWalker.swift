@@ -212,7 +212,13 @@ final class WireframeWalker {
   private func isLeaf(_ view: UIView) -> Bool {
     if view is UITextField || view is UITextView || view is UISwitch || view is UIImageView { return true }
     let name = NSStringFromClass(type(of: view))
-    return name.contains("WKWebView") || name.contains("Paragraph") || isVector(view)
+    return name.contains("WKWebView") || isText(name) || isVector(view)
+  }
+
+  /// React Native's text view: Paragraph with the New Architecture,
+  /// RCTTextView with the old one.
+  private func isText(_ name: String) -> Bool {
+    name.contains("Paragraph") || name == "RCTTextView"
   }
 
   /// A react-native-svg drawing. Its shapes are views of their own, which
@@ -278,6 +284,13 @@ final class WireframeWalker {
   private func object(_ target: NSObject, _ key: String) -> Any? {
     guard target.responds(to: NSSelectorFromString(key)) else { return nil }
     return target.value(forKey: key)
+  }
+
+  /// The value of a field that has no getter, or nil when the class has no
+  /// such field. The old architecture keeps the text of a view in one.
+  private func field(_ target: NSObject, _ name: String) -> Any? {
+    guard class_getInstanceVariable(type(of: target), name) != nil else { return nil }
+    return target.value(forKey: name)
   }
 
   /// React Native keeps the `nativeID` prop as `nativeId` (Fabric) or
@@ -351,7 +364,7 @@ final class WireframeWalker {
       }
       return n
     }
-    if name.contains("Paragraph") {
+    if isText(name) {
       return paragraph(
         view, rect: rect, visible: visible, alpha: alpha, privacy: privacy, bg: bg, radius: radius, border: drawnBorder
       )
@@ -385,6 +398,12 @@ final class WireframeWalker {
     if view.responds(to: selector) {
       attributed = view.perform(selector)?.takeUnretainedValue() as? NSAttributedString
     }
+    // The size that the text is laid out in.
+    var textSize = view.bounds.size
+    if attributed == nil, let storage = field(view, "_textStorage") as? NSAttributedString {
+      attributed = storage
+      if let frame = field(view, "_contentFrame") as? CGRect { textSize = frame.size }
+    }
     let text = attributed?.string ?? ""
     if let attributed = attributed, Self.isIconGlyph(text) {
       let color = (attributed.attributes(at: 0, effectiveRange: nil)[.foregroundColor] as? UIColor).map(css) ?? ""
@@ -406,7 +425,7 @@ final class WireframeWalker {
       if let kern = attrs[.kern] as? NSNumber, kern.doubleValue != 0 {
         n["ls"] = round(kern.doubleValue)
       }
-      if let laid = cachedDeviceLines(view, attributed, size: view.bounds.size) {
+      if let laid = cachedDeviceLines(view, attributed, size: textSize) {
         n["tx"] = laid.lines
         n["ln"] = true
         n["lh"] = round(Double(laid.lineHeight))
@@ -572,6 +591,7 @@ final class WireframeWalker {
   /// on the background layer.
   private func cornerRadius(_ view: UIView, layers: [CALayer]) -> CGFloat {
     if view.layer.cornerRadius > 0 { return view.layer.cornerRadius }
+    if let radius = styleNumber(view, ["borderTopLeftRadius", "borderRadius"]) { return radius }
     return layers.map(\.cornerRadius).max() ?? 0
   }
 
@@ -583,6 +603,10 @@ final class WireframeWalker {
   private func border(_ view: UIView, layers: [CALayer]) -> (width: CGFloat, color: UIColor?)? {
     if view.layer.borderWidth > 0 {
       return (view.layer.borderWidth, view.layer.borderColor.map { UIColor(cgColor: $0) })
+    }
+    if let width = styleNumber(view, ["borderTopWidth", "borderWidth"]) {
+      let color = object(view, "borderTopColor") ?? object(view, "borderColor")
+      return (width, color as? UIColor ?? .black)
     }
     for layer in layers {
       guard let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { continue }
@@ -597,6 +621,17 @@ final class WireframeWalker {
         Self.borders.setObject(ImageBorder(image: image, scale: scale, result: drawn), forKey: view)
       }
       if let drawn = drawn { return drawn }
+    }
+    return nil
+  }
+
+  /// The first of these style props that the view has set. A view of the old
+  /// architecture keeps them as properties, with -1 for a prop that is not
+  /// set, and can draw them into the content of its own layer, together
+  /// with the background, where they cannot be read.
+  private func styleNumber(_ view: UIView, _ keys: [String]) -> CGFloat? {
+    for key in keys {
+      if let value = object(view, key) as? NSNumber, value.doubleValue > 0 { return CGFloat(value.doubleValue) }
     }
     return nil
   }

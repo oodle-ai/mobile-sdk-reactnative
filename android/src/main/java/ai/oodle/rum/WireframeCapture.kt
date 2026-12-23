@@ -32,9 +32,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
-import com.facebook.react.uimanager.BackgroundStyleApplicator
-import com.facebook.react.uimanager.style.BorderRadiusProp
-import com.facebook.react.uimanager.style.LogicalEdge
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -550,8 +547,8 @@ object WireframeCapture {
     pv: String?,
     bg: Int?,
     borderWidth: Float,
-  ): JSONObject? =
-    try {
+  ): JSONObject? {
+    return try {
       val getter = info(view).preparedLayout ?: throw NoSuchMethodException("getPreparedLayout")
       val prepared = getter.invoke(view) ?: return null
       val layoutGetter =
@@ -578,6 +575,7 @@ object WireframeCapture {
     } catch (_: Throwable) {
       if (hasPaint(bg, borderWidth)) box(view, "s", rect, visible, w, alpha) else null
     }
+  }
 
   /**
    * The text of a laid out text view, as the device drew it. React Native
@@ -767,7 +765,7 @@ object WireframeCapture {
 
   private fun backgroundColor(view: View): Int? {
     try {
-      BackgroundStyleApplicator.getBackgroundColor(view)?.let { return it }
+      ViewStyle.backgroundColor(view)?.let { return it }
     } catch (_: Throwable) {
     }
     return when (val bg = view.background) {
@@ -779,27 +777,21 @@ object WireframeCapture {
 
   private fun borderWidth(view: View): Float =
     try {
-      BackgroundStyleApplicator.getBorderWidth(view, LogicalEdge.ALL)
-        ?: BackgroundStyleApplicator.getBorderWidth(view, LogicalEdge.TOP)
-        ?: 0f
+      ViewStyle.borderWidth(view) ?: 0f
     } catch (_: Throwable) {
       0f
     }
 
   private fun borderColor(view: View): Int? =
     try {
-      BackgroundStyleApplicator.getBorderColor(view, LogicalEdge.ALL)
-        ?: BackgroundStyleApplicator.getBorderColor(view, LogicalEdge.TOP)
+      ViewStyle.borderColor(view)
     } catch (_: Throwable) {
       null
     }
 
   private fun radius(view: View, widthDp: Float, w: Walk): Float {
     try {
-      val r =
-        BackgroundStyleApplicator.getBorderRadius(view, BorderRadiusProp.BORDER_RADIUS)
-          ?: BackgroundStyleApplicator.getBorderRadius(view, BorderRadiusProp.BORDER_TOP_LEFT_RADIUS)
-      if (r != null) return r.resolve(widthDp)
+      ViewStyle.radius(view, widthDp)?.let { return it }
     } catch (_: Throwable) {
     }
     val bg = view.background

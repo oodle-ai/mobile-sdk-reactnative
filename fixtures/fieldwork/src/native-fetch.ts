@@ -43,7 +43,7 @@ export function createNativeFetch(net: Networking) {
     // HeadersInit_, the DOM's HeadersInit.
     type HeadersArg = ConstructorParameters<typeof Headers>[0];
     new Headers((init.headers ?? (typeof input === 'string' ? undefined : input.headers)) as HeadersArg).forEach(
-      (value, name) => {
+      (value: string, name: string) => {
         headers[name] = value;
       },
     );

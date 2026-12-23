@@ -30,6 +30,8 @@ const fixtureEnv = values as {
   secondDsn?: string;
   /** How the app sets up the reference SDK (REFERENCE_SETUP). Default `demo`. */
   referenceSetup?: ReferenceSetup;
+  /** Replaces RUM_ONLY_TRACE_SAMPLE_RATE: CI checks the trace of one request. */
+  traceSampleRate?: number;
   /** The kind of steps of a soak walk (WALK). Default `mixed`. */
   walk?: Walk;
 };
@@ -53,7 +55,7 @@ export const rumOnlyReference = referenceSetup === 'rum-only';
  * the default of the reference SDK before its v3.0.0. Both SDKs must trace
  * at one rate, or they put different trace headers on the same requests.
  */
-export const RUM_ONLY_TRACE_SAMPLE_RATE = 20;
+export const RUM_ONLY_TRACE_SAMPLE_RATE = fixtureEnv.traceSampleRate ?? 20;
 
 /**
  * `mixed`: the steps of the Fieldwork One demo (tabs, actions, errors and

@@ -1123,8 +1123,10 @@ final class DeviceStateReader {
     guard let technologies = telephony.serviceCurrentRadioAccessTechnology else { return nil }
     let data = telephony.dataServiceIdentifier.flatMap { technologies[$0] }
     guard let technology = data ?? technologies.values.first else { return nil }
-    if technology == CTRadioAccessTechnologyNR { return "nr" }
-    if technology == CTRadioAccessTechnologyNRNSA { return "nrnsa" }
+    if #available(iOS 14.1, *) {
+      if technology == CTRadioAccessTechnologyNR { return "nr" }
+      if technology == CTRadioAccessTechnologyNRNSA { return "nrnsa" }
+    }
     switch technology {
     case CTRadioAccessTechnologyLTE: return "lte"
     case CTRadioAccessTechnologyWCDMA: return "umts"

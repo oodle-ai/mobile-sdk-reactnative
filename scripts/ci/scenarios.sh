@@ -15,6 +15,7 @@
 #                         signal-crash, launches, offline and
 #                         collector-garbage, with spaces between them.
 #                         Default: all of them.
+#   REFERENCE_SDK_VERSION the version in the app, when it is not the default.
 #   LOSE_REFERENCE_CRASH  1: the collector drops the reference SDK uploads
 #                         of the first js-fatal run, as if the reference SDK
 #                         lost its crash. Then the js-fatal retry must run
@@ -32,6 +33,10 @@ REFERENCE="$OUT/reference.ndjson"
 DROPPED="$OUT/reference-dropped.ndjson"
 SCENARIOS="${SCENARIOS:-js-fatal jvm-crash signal-crash launches offline collector-garbage}"
 LOSE_REFERENCE_CRASH="${LOSE_REFERENCE_CRASH:-0}"
+# The Android build of the reference SDK v2 has no native crash reporter, so
+# it cannot report a signal. Oodle's report of it is checked all the same.
+REFERENCE_SIGNAL_CRASH=1
+case "$PLATFORM:${REFERENCE_SDK_VERSION:-}" in android:2.*) REFERENCE_SIGNAL_CRASH=0 ;; esac
 RAN="$OUT/scenarios.txt"
 : > "$RAN"
 # app_pid, start_app, kill_app.
@@ -150,7 +155,9 @@ crash_run() {
   # delay of the reference SDK.
   # With dropped uploads, the wait also keeps a late upload of this crash
   # out of the next run.
-  wait_for "the reference SDK crash report of $name" 90 reference_crash "after-$name" "$file" || true
+  if [ "$how" != signal ] || [ "$REFERENCE_SIGNAL_CRASH" = 1 ]; then
+    wait_for "the reference SDK crash report of $name" 90 reference_crash "after-$name" "$file" || true
+  fi
   echo "$name" >> "$RAN"
 }
 
@@ -192,7 +199,12 @@ if [ "$PLATFORM" = android ] && runs jvm-crash; then
 fi
 if runs signal-crash; then
   if [ "$CAN_SIGNAL" = 1 ]; then
-    crash_run signal-crash oodle-first signal
+    # On iOS, the reference SDK v2 does not pass a signal on to the handler
+    # before it, so Oodle gets the signal only when it starts second.
+    case "$PLATFORM:${REFERENCE_SDK_VERSION:-}" in
+      ios:2.*) ;;
+      *) crash_run signal-crash oodle-first signal ;;
+    esac
     crash_run signal-crash-reference-first reference-first signal
   else
     echo "SKIP signal-crash: adb root is not available on this emulator image"
@@ -285,4 +297,5 @@ fi
 
 set_scenario none
 node "$HERE/check-scenarios.mjs" --out "$OUT" --platform "$PLATFORM" \
-  --scenarios "$SCENARIOS" --lose-reference-crash "$LOSE_REFERENCE_CRASH"
+  --scenarios "$SCENARIOS" --lose-reference-crash "$LOSE_REFERENCE_CRASH" \
+  --reference-signal-crash "$REFERENCE_SIGNAL_CRASH"

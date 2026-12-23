@@ -8,7 +8,7 @@ the same RUM Explorer, Issues and Session Replay pages as the browser SDK
 
 ## Requirements
 
-- React Native 0.79 or later, New Architecture.
+- React Native 0.73 or later, on the New Architecture or the old one.
 - Expo: a development or release build (`expo prebuild`). Expo Go cannot
   load native code.
 - A RUM API key from **Settings > API Keys** (RUM role). The key can only

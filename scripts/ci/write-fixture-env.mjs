@@ -16,6 +16,8 @@
 // which the reference SDK reports an iOS app hang (default 2), or 0 for off.
 // REFERENCE_SETUP (demo or rum-only) and WALK (mixed or actions): see
 // ReferenceSetup and Walk in fixtures/fieldwork/src/config.ts.
+// TRACE_SAMPLE_RATE is the percentage of requests to trace in the rum-only
+// setup (default 20).
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -56,8 +58,9 @@ export function fixtureEnv(provider, env) {
   if (text && !(Number(text) >= 0)) throw new Error(`REFERENCE_APP_HANG must be a number of seconds, not "${text}"`);
   const hang = text ? { referenceAppHang: Number(text) || null } : {};
   const setup = choice(env, 'REFERENCE_SETUP', ['demo', 'rum-only'], 'referenceSetup');
+  const rate = env.TRACE_SAMPLE_RATE ? { traceSampleRate: Number(env.TRACE_SAMPLE_RATE) } : {};
   const walk = choice(env, 'WALK', ['mixed', 'actions'], 'walk');
-  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang, ...setup, ...walk };
+  return { provider, referenceProbe, live, ...second, ...host, ...native, ...hang, ...setup, ...rate, ...walk };
 }
 
 /** `{ [key]: value }` for an environment variable with one of `values`, or `{}` when it is not set. */
