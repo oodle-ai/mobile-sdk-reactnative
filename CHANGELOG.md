@@ -42,6 +42,13 @@ app uses this version: it drops a field that it does not know.
   count.
 - An app start that iOS prewarmed has `app_start_type: warm` and
   `app_start_is_prewarmed: 1`, and no duration.
+- Android: a start is warm when the process ran before, for example for a
+  push message, and its time is from the start of the activity. **Before,
+  such a start was a cold start of up to a minute**, or had no time. A
+  launch in a process that still runs has its time too. A return to an app
+  that Android had ended has `app_start_has_saved_state: 1`. The SDK adds a
+  content provider to the app's manifest for this; it holds no data and is
+  not exported.
 
 ### Session and device
 

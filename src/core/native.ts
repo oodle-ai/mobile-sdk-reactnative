@@ -42,6 +42,16 @@ export interface DeviceState {
   carrierName?: string;
 }
 
+/** The user opened the app, and it had no screen before. */
+export interface AppLaunch {
+  /** cold: the process started for it. warm: the process ran before. */
+  type: 'cold' | 'warm';
+  /** Wall clock time the launch started: the process (cold) or the activity (warm). */
+  startMs: number;
+  /** Android had ended the app in the background, and gave it its saved state. */
+  savedState: boolean;
+}
+
 export interface NativeVitals {
   refresh_rate_avg?: number;
   refresh_rate_min?: number;
@@ -293,6 +303,13 @@ export const native = {
     call((m) => (typeof m.setLongTaskThreshold === 'function' ? m.setLongTaskThreshold(ms) : false), false),
   getDeviceState: (): DeviceState =>
     (parseObject(call((m) => (typeof m.getDeviceState === 'function' ? m.getDeviceState() : null), null)) ?? {}) as DeviceState,
+  /** The launch since the last call, null for none, or undefined when native code does not know. */
+  takeLaunch: (): AppLaunch | null | undefined => {
+    const l = parseObject(call((m) => (typeof m.takeLaunch === 'function' ? m.takeLaunch() : null), null));
+    if (!l) return undefined;
+    if ((l.type !== 'cold' && l.type !== 'warm') || typeof l.startMs !== 'number' || !(l.startMs > 0)) return null;
+    return { type: l.type, startMs: l.startMs, savedState: l.savedState === true };
+  },
   startVitals: () => call((m) => m.startVitals(), false),
   stopVitals: () => call((m) => (typeof m.stopVitals === 'function' ? m.stopVitals() : false), false),
   collectVitals: (): NativeVitals => (parseObject(call((m) => m.collectVitals(), '{}')) ?? {}) as NativeVitals,

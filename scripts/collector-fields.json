@@ -31,6 +31,7 @@
     "app_screen_coordinate_y",
     "app_screen_name",
     "app_screen_previous_name",
+    "app_start_has_saved_state",
     "app_start_is_prewarmed",
     "app_start_ms",
     "app_start_type",

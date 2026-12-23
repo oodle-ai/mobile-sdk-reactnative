@@ -1,7 +1,7 @@
 import { getConfig } from '../core/config';
 import { saveLastContext, viewUrlFor } from '../core/context';
 import { uuid } from '../core/ids';
-import { getDeviceInfo, native, type NativeVitals } from '../core/native';
+import { getDeviceInfo, native, type AppLaunch, type NativeVitals } from '../core/native';
 import { getSession, isSessionExpired, peekSession } from '../core/session';
 import { attributesJSON, canRecord, emitViewUpdate, setViewCounter, type EventData } from './emit';
 import { releaseTap } from './held-tap';
@@ -14,7 +14,9 @@ const VIEW_REFRESH_MS = 30_000;
 /** A change in a view's counts is sent at most this often. */
 const UPDATE_THROTTLE_MS = 3000;
 /** A first view later than this after process start is not a cold start. */
-const COLD_START_WINDOW_MS = 60_000;
+const LAUNCH_WINDOW_MS = 60_000;
+/** How long a return that is a launch waits for the app to start the view of its new screen. */
+const REMOUNT_WAIT_MS = 5000;
 /** A view lists at most this many slow frames. Its rate counts all of them. */
 const MAX_SLOW_FRAMES = 100;
 
@@ -51,6 +53,7 @@ interface ActiveView extends ViewInfo {
   appStartMs?: number;
   appStartType?: string;
   prewarmed?: boolean;
+  savedState?: boolean;
   ttfdMs?: number;
   actionCount: number;
   errorCount: number;
@@ -78,7 +81,11 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let throttleTimer: ReturnType<typeof setTimeout> | null = null;
 let firstViewSeen = false;
 let fullyDisplayedReported = false;
-let coldStart: { ms: number; viewId: string } | null = null;
+/** The launch that waits for its first view. */
+let launch: (AppLaunch & { shownAtMs?: number }) | null = null;
+let remountTimer: ReturnType<typeof setTimeout> | null = null;
+/** The start of the last launch that has its app start time, or 0. */
+let launchStartMs = 0;
 const startListeners: Array<(v: ViewInfo) => void> = [];
 
 function emptyVitals(): VitalsAcc {
@@ -216,6 +223,7 @@ function send(v: ActiveView, final: boolean) {
   if (v.appStartMs !== undefined) data.app_start_ms = v.appStartMs;
   if (v.appStartType !== undefined) data.app_start_type = v.appStartType;
   if (v.prewarmed) data.app_start_is_prewarmed = 1;
+  if (v.savedState) data.app_start_has_saved_state = 1;
   if (v.ttfdMs !== undefined) data.app_ttfd_ms = v.ttfdMs;
   const attrs = attributesJSON(v.attributes);
   if (attrs) data.event_attributes = attrs;
@@ -283,18 +291,65 @@ function markPrewarmed(view: ActiveView) {
   view.prewarmed = true;
 }
 
-function measureColdStart(view: ActiveView) {
-  const processStart = getDeviceInfo().processStartMs;
-  if (!processStart || view.startMs - processStart > COLD_START_WINDOW_MS) return;
-  const done = () => {
-    const ms = Date.now() - processStart;
-    coldStart = { ms, viewId: view.id };
-    view.appStartMs = ms;
-    view.appStartType = 'cold';
+/**
+ * Reads the launch that the next view measures. Android native code gives
+ * each launch, also one in a process that ran before. Where native code
+ * does not know (iOS, or native code older than this JS), the first view
+ * measures from the start of the process.
+ */
+function readLaunch() {
+  const next = native.takeLaunch();
+  if (next) launch = next;
+  if (next !== undefined || firstViewSeen) return;
+  const startMs = getDeviceInfo().processStartMs;
+  if (startMs) launch = { type: 'cold', startMs, savedState: false };
+}
+
+/** Gives the view the app start time of the launch that it is the first view of. */
+function measureLaunch(view: ActiveView) {
+  const l = launch;
+  launch = null;
+  if (!l || Date.now() - l.startMs > LAUNCH_WINDOW_MS) return;
+  // The app can report the full display of this launch too.
+  launchStartMs = 0;
+  fullyDisplayedReported = false;
+  const shown = (atMs: number) => {
+    launchStartMs = l.startMs;
+    view.appStartMs = atMs - l.startMs;
+    view.appStartType = l.type;
+    view.savedState = l.savedState;
     if (active === view) send(view, false);
   };
   // The frame after the first view's render is the first one the user sees.
-  safeFrame(done);
+  if (l.shownAtMs) shown(l.shownAtMs);
+  else safeFrame(() => shown(Date.now()));
+}
+
+/**
+ * The app came back with a new activity: React makes the screen again. The
+ * app is active before that, with an empty screen, so the view and its app
+ * start time wait for the startView of the new screen. An app that does
+ * not start a view then goes on with the screen that it left, from the
+ * first frame.
+ */
+function waitForRemount(l: NonNullable<typeof launch>) {
+  let frameAtMs = 0;
+  safeFrame(() => {
+    frameAtMs = Date.now();
+  });
+  stopRemountWait();
+  remountTimer = safeTimeout(() => {
+    remountTimer = null;
+    if (active || !paused) return;
+    if (launch === l) l.shownAtMs = frameAtMs || Date.now();
+    const { key, name, attributes } = paused;
+    startView(key, name, attributes);
+  }, REMOUNT_WAIT_MS);
+}
+
+function stopRemountWait() {
+  if (remountTimer) clearTimeout(remountTimer);
+  remountTimer = null;
 }
 
 export function startView(
@@ -353,10 +408,10 @@ export function startView(
   send(view, false);
   saveLastContext();
   ensureRefreshTimer();
-  if (!firstViewSeen) {
-    firstViewSeen = true;
-    measureColdStart(view);
-  }
+  stopRemountWait();
+  readLaunch();
+  firstViewSeen = true;
+  measureLaunch(view);
   for (const fn of startListeners) {
     try {
       fn(view);
@@ -404,10 +459,9 @@ export function reportViewLoaded(overwrite = false) {
 /** Time to full display: the app start until its first screen has its data. */
 export function reportAppFullyDisplayed() {
   if (fullyDisplayedReported) return;
-  const processStart = getDeviceInfo().processStartMs;
-  if (!processStart || !coldStart) return;
+  if (!launchStartMs) return;
   fullyDisplayedReported = true;
-  const ms = Date.now() - processStart;
+  const ms = Date.now() - launchStartMs;
   if (active) {
     active.ttfdMs = ms;
     send(active, false);
@@ -432,6 +486,7 @@ export function addViewAttributes(attrs: Record<string, unknown>) {
  * a view closed here and again later would count twice.
  */
 export function pauseViews() {
+  stopRemountWait();
   if (!active) return;
   const v = active;
   send(v, false);
@@ -446,10 +501,22 @@ export function pauseViews() {
  * The app is back: the view it left goes on, with its id and start, as
  * the reference SDK does. Its time spent does not include the time away
  * (`timeSpentMs`). When the session ended while the app was away, a new view
- * starts, which starts the new session.
+ * starts, which starts the new session. A return that is a launch (Android
+ * had ended the activity) makes the screen again, so it is a new view too:
+ * the view that the app left can have the app start of an earlier launch.
  */
 export function resumeViews() {
-  if (!paused || active) return;
+  readLaunch();
+  if (active) {
+    // The view started before the app came to the screen.
+    measureLaunch(active);
+    return;
+  }
+  if (!paused) return;
+  if (launch) {
+    waitForRemount(launch);
+    return;
+  }
   const v = paused;
   paused = null;
   if (isSessionExpired() || peekSession()?.id !== v.sessionId) {
@@ -495,7 +562,9 @@ export function resetViews() {
   paused = null;
   firstViewSeen = false;
   fullyDisplayedReported = false;
-  coldStart = null;
+  stopRemountWait();
+  launch = null;
+  launchStartMs = 0;
   beforeViewEnd = null;
   startListeners.length = 0;
   setCurrentViewInfo(null);

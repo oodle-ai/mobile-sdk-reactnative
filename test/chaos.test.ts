@@ -80,6 +80,7 @@ const healthyNative: Record<string, (...a: never[]) => unknown> = {
     ]),
   setLongTaskThreshold: () => true,
   getDeviceState: () => JSON.stringify({ batteryLevel: 0.5, lowPowerMode: false, carrierName: 'Carrier' }),
+  takeLaunch: () => JSON.stringify({ type: 'cold', startMs: Date.now() - 800, savedState: false }),
   startVitals: () => true,
   stopVitals: () => true,
   collectVitals: () => JSON.stringify({ refresh_rate_avg: 60, memory_avg_bytes: 1e8, slow_frame_ms: 40, slow_frames: [[Date.now(), 40]] }),

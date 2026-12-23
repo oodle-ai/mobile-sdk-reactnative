@@ -10,8 +10,7 @@
     "A new reference field that no entry matches is in the report as not classified. Add an entry for it."
   ],
   "gaps": {
-    "crash-build-id": { "priority": "P2", "what": "A unique id of an Android build, to match its mapping file (needs a Gradle plugin; iOS has the UUID of each image)" },
-    "warm-start": { "priority": "P2", "what": "App launch details: the saved state of an Android activity" },
+    "crash-build-id": { "priority": "P3", "what": "A unique id of an Android build (needs a Gradle plugin; the mapping file is found by version and build number, and iOS has the UUID of each image)" },
     "accessibility": { "priority": "P3", "what": "The accessibility settings of the device (they can tell a disability of the user, so Oodle does not read them)" }
   },
   "fields": [
@@ -150,8 +149,8 @@
     { "reference": "vital.app_launch_metric", "ignore": "ttid: Oodle sends the app start on the first view" },
     { "reference": "vital.duration", "oodle": ["app_start_ms"], "oodle_type": "view" },
     { "reference": "vital.startup_type", "oodle": ["app_start_type"], "oodle_type": "view", "values": true },
-    { "reference": "vital.is_prewarmed", "oodle": ["app_start_is_prewarmed"], "oodle_type": "view" },
-    { "reference": "vital.has_saved_instance_state_bundle", "gap": "warm-start" }
+    { "reference": "vital.is_prewarmed", "oodle": ["app_start_is_prewarmed"], "oodle_type": "view", "zero_is_missing": true },
+    { "reference": "vital.has_saved_instance_state_bundle", "oodle": ["app_start_has_saved_state"], "oodle_type": "view", "zero_is_missing": true }
   ],
   "oodle_only": {
     "$comment": "Oodle fields that no reference field matches: the data that only Oodle sends.",

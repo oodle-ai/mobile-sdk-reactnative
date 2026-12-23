@@ -1,4 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- Connection type (wifi, cellular) on each event. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <application>
+    <!-- Sees the first activity of each launch, for the app start time. -->
+    <provider
+      android:name=".LaunchProvider"
+      android:authorities="${applicationId}.oodle.rum.launch"
+      android:exported="false" />
+  </application>
 </manifest>

@@ -885,7 +885,7 @@ describe('fields.mjs', () => {
     const r = analyze(out, map);
     const gap = (id: string) => r.gaps.find((g: { id: string }) => g.id === id);
     expect(gap('crash-build-id').fields).toEqual([{ path: 'build_id', events: 1 }]);
-    expect(gap('warm-start').fields).toEqual([]);
+    expect(gap('accessibility').fields).toEqual([]);
     // A size of 0 is a size that the SDK did not find, and an empty stack is no stack.
     expect(r.less_often).toEqual([
       expect.objectContaining({ platform: 'iOS', type: 'resource', reference: 'resource.size', reference_share: '1/1', oodle_share: '0/1' }),

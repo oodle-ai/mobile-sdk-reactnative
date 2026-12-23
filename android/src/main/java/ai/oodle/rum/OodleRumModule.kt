@@ -94,6 +94,8 @@ class OodleRumModule(reactContext: ReactApplicationContext) :
 
   override fun getDeviceState(): String = safe("{}") { DeviceState.current(reactApplicationContext) }
 
+  override fun takeLaunch(): String? = safe(null) { LaunchTracker.take() }
+
   override fun captureWireframes(optionsJson: String, promise: Promise) {
     val options = safe(JSONObject()) { JSONObject(optionsJson) }
     UiThreadUtil.runOnUiThread {

@@ -53,6 +53,13 @@ export interface Spec extends TurboModule {
    */
   getDeviceState(): string;
 
+  /**
+   * Android: the launch of the app since the last call, once. JSON object
+   * `{type, startMs, savedState}`, or `{}` for none. Null when native code
+   * does not know (iOS): the start of the process then gives the launch.
+   */
+  takeLaunch(): string | null;
+
   /** wifi, cellular, ethernet, other, none or unknown. */
   getConnectivity(): string;
 

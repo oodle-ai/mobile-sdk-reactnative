@@ -28,6 +28,7 @@ describe('values of another form from native code', () => {
     const state = native.getDeviceState();
     expect(state && typeof state === 'object' && !Array.isArray(state)).toBe(true);
     expect(() => native.setLongTaskThreshold(200)).not.toThrow();
+    expect(native.takeLaunch() ?? null).toBeNull();
     expect(typeof native.getConnectivity()).toBe('string');
     const value = storage.get('k');
     expect(value === null || typeof value === 'string').toBe(true);
