@@ -64,6 +64,8 @@ static NSURLSession *OodleUploadSession(void)
 // monitoring code must never reach the app.
 @implementation OodleRum
 
+// The exports are for the bridge of the old architecture. A TurboModule
+// finds the methods through the spec.
 RCT_EXPORT_MODULE()
 
 + (BOOL)requiresMainQueueSetup
@@ -71,7 +73,7 @@ RCT_EXPORT_MODULE()
   return NO;
 }
 
-- (NSString *)getDeviceInfo
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, getDeviceInfo)
 {
   @try {
     return [OodleRumImpl.shared deviceInfo];
@@ -80,7 +82,7 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (NSString *_Nullable)storageGet:(NSString *)key
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *_Nullable, storageGet:(NSString *)key)
 {
   @try {
     return [OodleRumImpl.shared storageGet:key];
@@ -89,7 +91,7 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (NSNumber *)storageSet:(NSString *)key value:(NSString *)value
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, storageSet:(NSString *)key value:(NSString *)value)
 {
   @try {
     return @([OodleRumImpl.shared storageSet:key value:value]);
@@ -98,10 +100,10 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (void)storageSetAsync:(NSString *)key
+RCT_EXPORT_METHOD(storageSetAsync:(NSString *)key
                   value:(NSString *)value
                 resolve:(RCTPromiseResolveBlock)resolve
-                 reject:(RCTPromiseRejectBlock)reject
+                 reject:(RCTPromiseRejectBlock)reject)
 {
   @try {
     [OodleRumImpl.shared storageSetAsync:key value:value done:^(BOOL ok) {
@@ -112,7 +114,7 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (NSNumber *)storageRemove:(NSString *)key
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, storageRemove:(NSString *)key)
 {
   @try {
     return @([OodleRumImpl.shared storageRemove:key]);
@@ -121,12 +123,12 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (NSNumber *)enableCrashReporting
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, enableCrashReporting)
 {
   return @([OodleCrashReporter installWithDirectory:[OodleRumImpl.shared storageDirectory]]);
 }
 
-- (NSString *_Nullable)consumePendingCrash
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *_Nullable, consumePendingCrash)
 {
   @try {
     return [OodleCrashReporter consumeWithDirectory:[OodleRumImpl.shared storageDirectory]];
@@ -135,65 +137,65 @@ RCT_EXPORT_MODULE()
   }
 }
 
-- (NSNumber *)startWatchdog:(double)thresholdMs
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, startWatchdog:(double)thresholdMs)
 {
   return @([OodleRumImpl.shared startWatchdog:thresholdMs]);
 }
 
-- (NSNumber *)stopWatchdog
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, stopWatchdog)
 {
   return @([OodleRumImpl.shared stopWatchdog]);
 }
 
-- (NSNumber *)stopVitals
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, stopVitals)
 {
   return @([OodleRumImpl.shared stopVitals]);
 }
 
-- (NSNumber *)endUploadWindow
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, endUploadWindow)
 {
   return @([OodleRumImpl.shared finishUploads]);
 }
 
-- (NSString *)drainNativeEvents
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, drainNativeEvents)
 {
   return [OodleRumImpl.shared drainNativeEvents];
 }
 
-- (NSNumber *)setLongTaskThreshold:(double)thresholdMs
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, setLongTaskThreshold:(double)thresholdMs)
 {
   return @([OodleRumImpl.shared setLongTaskThreshold:thresholdMs]);
 }
 
-- (NSString *)getDeviceState
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, getDeviceState)
 {
   return [OodleRumImpl.shared deviceState];
 }
 
 // Android only: iOS measures a launch from the start of the process.
-- (NSString *)takeLaunch
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, takeLaunch)
 {
   return nil;
 }
 
-- (NSNumber *)startVitals
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, startVitals)
 {
   return @([OodleRumImpl.shared startVitals]);
 }
 
-- (NSString *)collectVitals
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, collectVitals)
 {
   return [OodleRumImpl.shared collectVitals];
 }
 
-- (NSString *)getConnectivity
+RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, getConnectivity)
 {
   return [OodleRumImpl.shared connectivity];
 }
 
-- (void)captureWireframes:(NSString *)optionsJson
+RCT_EXPORT_METHOD(captureWireframes:(NSString *)optionsJson
                   resolve:(RCTPromiseResolveBlock)resolve
-                   reject:(RCTPromiseRejectBlock)reject
+                   reject:(RCTPromiseRejectBlock)reject)
 {
   dispatch_async(dispatch_get_main_queue(), ^{
     OodleCaptureTask *task = nil;
@@ -233,11 +235,11 @@ RCT_EXPORT_MODULE()
 // Compresses and posts an upload off the JS thread. In JS, gzip of a
 // 500 KB batch and the base64 copy that React Native makes of a binary
 // request body both ran on the JS thread before each upload.
-- (void)postGzip:(NSString *)url
+RCT_EXPORT_METHOD(postGzip:(NSString *)url
      headersJson:(NSString *)headersJson
             body:(NSString *)body
          resolve:(RCTPromiseResolveBlock)resolve
-          reject:(RCTPromiseRejectBlock)reject
+          reject:(RCTPromiseRejectBlock)reject)
 {
   dispatch_async(OodleUploadQueue(), ^{
     @try {
@@ -293,10 +295,12 @@ RCT_EXPORT_MODULE()
   });
 }
 
+#ifdef RCT_NEW_ARCH_ENABLED
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {
   return std::make_shared<facebook::react::NativeOodleRumSpecJSI>(params);
 }
+#endif
 
 @end

@@ -6,6 +6,12 @@ The SDK now sends the data that the field comparison with the reference
 SDK listed as missing. The collector must have the new fields before an
 app uses this version: it drops a field that it does not know.
 
+### React Native 0.73
+
+- The SDK supports React Native 0.73 and later, and apps on the old
+  architecture. Before, it needed 0.79 and the New Architecture. The
+  oldest iOS version is that of the app's React Native (13.4 for 0.73).
+
 ### Taps
 
 - A request, an error or a long task that a tap caused has the

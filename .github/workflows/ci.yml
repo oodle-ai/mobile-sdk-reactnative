@@ -43,8 +43,8 @@ jobs:
 
   # The Fieldwork fixture (fixtures/fieldwork) is built as a new app with
   # this SDK and the reference React Native SDK, on the oldest supported
-  # React Native version and on the newest. It is then started on an
-  # emulator or simulator against the mock collector, and the data that
+  # React Native version of each architecture and on the newest. It is then
+  # started on an emulator or simulator against the mock collector, and the data that
   # arrives is checked (scripts/ci/check-collector.mjs). Then the crash
   # and offline scenarios run on the same device (scripts/ci/scenarios.sh).
   android:
@@ -54,7 +54,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        react-native: ['0.79.7', 'latest']
+        # 0.73.11 runs on the old architecture, the others on the new one.
+        react-native: ['0.73.11', '0.79.7', 'latest']
+        include:
+          # The reference SDK 3.x needs a later React Native.
+          - react-native: '0.73.11'
+            reference-sdk: '2.14.0'
+            reference-setup: rum-only
+            trace-sample-rate: 100
+    env:
+      REFERENCE_SDK_VERSION: ${{ matrix.reference-sdk }}
+      REFERENCE_SETUP: ${{ matrix.reference-setup }}
+      TRACE_SAMPLE_RATE: ${{ matrix.trace-sample-rate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -137,7 +148,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        react-native: ['0.79.7', 'latest']
+        # 0.73.11 runs on the old architecture, the others on the new one.
+        react-native: ['0.73.11', '0.79.7', 'latest']
+        include:
+          # The reference SDK 3.x needs a later React Native.
+          - react-native: '0.73.11'
+            reference-sdk: '2.14.0'
+            reference-setup: rum-only
+            trace-sample-rate: 100
+    env:
+      REFERENCE_SDK_VERSION: ${{ matrix.reference-sdk }}
+      REFERENCE_SETUP: ${{ matrix.reference-setup }}
+      TRACE_SAMPLE_RATE: ${{ matrix.trace-sample-rate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

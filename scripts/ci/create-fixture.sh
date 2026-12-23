@@ -67,6 +67,18 @@ if [ "$REFERENCE_V2" = 1 ]; then
   # On Android, version 2 sends nothing to the plain HTTP mock collector
   # without this change: see the script.
   node "$REPO/scripts/ci/allow-reference-v2-clear-text.mjs" .
+  # Its iOS sources read the generated Swift header before the React
+  # header that declares the promise types. On the old architecture no other
+  # header brings them in, and the build fails.
+  for source in node_modules/@datadog/mobile-react-native/ios/Sources/*.mm; do
+    { echo '#import <React/RCTBridgeModule.h>'; cat "$source"; } > "$source.new"
+    mv -f "$source.new" "$source"
+  done
+fi
+# The old activesupport that this template needs calls json with an option
+# that json 3 does not have, and `pod install` then stops.
+if grep -q "'activesupport'.*'< 7.1.0'" Gemfile && ! grep -q "gem 'json'" Gemfile; then
+  printf "\ngem 'json', '< 3'\n" >> Gemfile
 fi
 # The second reporter's own file replaces the one that starts none.
 if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then

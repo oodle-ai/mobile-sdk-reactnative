@@ -340,6 +340,20 @@ diff changes. rrweb-snapshot is pinned to the version the frontend uses.
 
 ## Native code
 
+- The SDK runs on React Native 0.73 and later, on both architectures. An
+  app on the old one calls the native module through the bridge, so each
+  method in `ios/OodleRum.mm` needs its export macro: without it, the
+  method is missing there and the build does not fail.
+- Android code for a React Native class that changed between versions goes
+  in `android/src/rn73`, `rn75`, `rn76` and `rn79`, not in `main`. `build.gradle`
+  chooses one directory from the app's version, and all must have the same
+  classes. React Native 0.73 compiles with Kotlin 1.8.
+- The iOS views of the old architecture are other classes. Text is an
+  `RCTTextView`, which gives its text only through a private field, and a
+  border can be part of the picture of the view's own layer. The replay
+  walker reads both by name.
+- On iOS, v2 of the reference SDK does not pass a signal on. Oodle gets a
+  native crash next to it only when Oodle starts second.
 - Android builds in this repo only through an app (codegen runs in the
   app build). Check Kotlin with the fieldwork demo:
   `./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`.

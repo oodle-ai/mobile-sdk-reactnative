@@ -9,6 +9,31 @@ def getExtOrDefault(name, defaultValue) {
   return rootProject.ext.has(name) ? rootProject.ext.get(name) : defaultValue
 }
 
+// The minor version of the app's React Native (0.x). A version that is not
+// a release of 0.x (a nightly, 1.x) counts as the newest.
+def reactNativeMinor() {
+  def dir = rootProject.projectDir
+  while (dir != null) {
+    def manifest = new File(dir, "node_modules/react-native/package.json")
+    if (manifest.exists()) {
+      def version = new groovy.json.JsonSlurper().parse(manifest).version.tokenize(".-")
+      def minor = version[1].toInteger()
+      return version[0] == "0" && minor > 0 ? minor : Integer.MAX_VALUE
+    }
+    dir = dir.parentFile
+  }
+  return Integer.MAX_VALUE
+}
+
+// The code for the React Native classes that changed between the supported
+// versions. Each directory has the same classes, and the app compiles one.
+def reactNativeSources() {
+  def minor = reactNativeMinor()
+  if (minor >= 79) return "src/rn79/java"
+  if (minor >= 76) return "src/rn76/java"
+  return minor == 75 ? "src/rn75/java" : "src/rn73/java"
+}
+
 apply plugin: "com.android.library"
 // AGP 9 can ship Kotlin support itself and registers the `kotlin`
 // extension. Applying the Kotlin plugin again fails configuration.
@@ -26,6 +51,10 @@ android {
     minSdkVersion getExtOrDefault("minSdkVersion", 24)
     targetSdkVersion getExtOrDefault("targetSdkVersion", 35)
     consumerProguardFiles "proguard-rules.pro"
+  }
+
+  sourceSets {
+    main.java.srcDirs += reactNativeSources()
   }
 
   buildTypes {

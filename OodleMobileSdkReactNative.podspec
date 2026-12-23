@@ -9,7 +9,8 @@ Pod::Spec.new do |s|
   s.homepage     = package["homepage"]
   s.license      = package["license"]
   s.authors      = package["author"]
-  s.platforms    = { :ios => "15.1" }
+  # The oldest iOS of the app's React Native: 13.4 in 0.73, 15.1 since 0.76.
+  s.platforms    = { :ios => min_ios_version_supported }
   s.source       = { :git => package["repository"]["url"], :tag => "v#{s.version}" }
   s.source_files = "ios/**/*.{h,m,mm,swift}"
   # The privacy manifest goes in a bundle of its own, so that Xcode adds

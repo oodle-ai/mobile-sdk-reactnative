@@ -26,6 +26,7 @@
 //
 // Usage: check-scenarios.mjs --out <collector dir> --platform android|ios
 //   [--scenarios "<names that scenarios.sh ran>"] [--lose-reference-crash 0|1]
+//   [--reference-signal-crash 0|1]
 import fs from 'node:fs';
 import path from 'node:path';
 import { check, checkCollectorFields, finish, opt, outDir, readNdjson } from './collector-lib.mjs';
@@ -50,11 +51,15 @@ const isJsFatal = (name) => /^js-fatal(-retry(-\d+)?)?$/.test(name);
 const referenceCrash = (name) => /"is_crash"\s*:\s*true/.test(referenceBodies(name));
 const asked = opt('scenarios', 'js-fatal jvm-crash signal-crash launches offline collector-garbage').split(/\s+/);
 const loseReferenceCrash = opt('lose-reference-crash', '0') === '1';
+// 0: the reference SDK in the app cannot report a signal (scenarios.sh).
+const referenceSignalCrash = opt('reference-signal-crash', '1') === '1';
 // Android emulator images without root cannot run signal-crash.
 const required = ['js-fatal', 'offline', GARBAGE, ...(platform === 'android' ? ['jvm-crash', LAUNCHES] : ['signal-crash'])].filter((n) =>
   asked.includes(n),
 );
-for (const name of required) check(ran.includes(name), `scenario ${name} ran`);
+// signal-crash runs in one start order only with some reference SDKs (scenarios.sh).
+const didRun = (name) => ran.includes(name) || (name === 'signal-crash' && ran.includes('signal-crash-reference-first'));
+for (const name of required) check(didRun(name), `scenario ${name} ran`);
 
 /** The session that a scenario ran in, from the action the app sent first. */
 function scenarioSession(name) {
@@ -108,6 +113,7 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE && n !== L
   }
   // A retry has no reference check of its own: it is part of the js-fatal check.
   if (isJsFatal(name) && name !== 'js-fatal') continue;
+  if (name.startsWith('signal-crash') && !referenceSignalCrash) continue;
   if (name === 'js-fatal') {
     const runs = ran.filter(isJsFatal);
     const withCrash = runs.find(referenceCrash);
