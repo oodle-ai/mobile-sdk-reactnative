@@ -9,6 +9,13 @@ export interface ViewInfo {
   requests?: ViewRequests;
 }
 
+/** A request that a view can wait for. */
+export interface ViewRequest {
+  startMs: number;
+  /** When it ended, or 0 while it is open. */
+  endMs: number;
+}
+
 /**
  * The requests that start within NETWORK_START_MS of the start of a view:
  * the data that the screen loads first. As in the reference SDK, the
@@ -16,38 +23,58 @@ export interface ViewInfo {
  */
 export interface ViewRequests {
   startMs: number;
-  count: number;
-  open: number;
-  lastEndMs: number;
+  list: ViewRequest[];
   /** The app went to the background with one open: its time is not a load time. */
   cut: boolean;
 }
 
 export const NETWORK_START_MS = 100;
+/**
+ * React runs the effects of a screen before those of the navigation around
+ * it. So a screen that loads its data in an effect starts the request
+ * just before the app calls startView for it (0 to 1 ms in the comparison
+ * runs; more for a screen with many effects).
+ */
+export const EARLY_REQUEST_MS = 50;
+
+/** The last requests, for a view that starts just after them. */
+let recent: ViewRequest[] = [];
 
 export function newViewRequests(startMs: number): ViewRequests {
-  return { startMs, count: 0, open: 0, lastEndMs: 0, cut: false };
+  const list = recent.filter((r) => Math.abs(startMs - r.startMs) <= EARLY_REQUEST_MS);
+  // A request loads one view.
+  recent = [];
+  return { startMs, list, cut: false };
 }
 
-/** A request starts. Gives the requests that it is one of, for viewRequestEnded(). */
-export function viewRequestStarted(now = Date.now()): ViewRequests | null {
-  const r = current?.requests;
-  if (!r || now - r.startMs > NETWORK_START_MS) return null;
-  r.count++;
-  r.open++;
-  return r;
+/** A request starts. Gives its record, for viewRequestEnded(). */
+export function viewRequestStarted(now = Date.now()): ViewRequest {
+  const request = { startMs: now, endMs: 0 };
+  recent = recent.filter((r) => now - r.startMs <= EARLY_REQUEST_MS);
+  recent.push(request);
+  const view = current?.requests;
+  if (view && now - view.startMs <= NETWORK_START_MS) view.list.push(request);
+  return request;
 }
 
-export function viewRequestEnded(r: ViewRequests | null, now = Date.now()) {
-  if (!r) return;
-  r.open--;
-  r.lastEndMs = now;
+export function viewRequestEnded(r: ViewRequest | null, now = Date.now()) {
+  if (r) r.endMs = now;
+}
+
+/** The app goes to the background: the time of an open request is not a load time. */
+export function cutViewRequests(r: ViewRequests) {
+  if (r.list.some((q) => q.endMs === 0)) r.cut = true;
 }
 
 /** The time until the first requests of a view ended, or undefined while it is not known. */
 export function networkSettledMs(r: ViewRequests, now: number): number | undefined {
-  if (r.cut || r.count === 0 || r.open > 0 || now - r.startMs <= NETWORK_START_MS) return undefined;
-  return Math.max(0, r.lastEndMs - r.startMs);
+  if (r.cut || r.list.length === 0 || now - r.startMs <= NETWORK_START_MS) return undefined;
+  let last = 0;
+  for (const q of r.list) {
+    if (q.endMs === 0) return undefined;
+    last = Math.max(last, q.endMs);
+  }
+  return Math.max(0, last - r.startMs);
 }
 
 /** A press this long before a new screen did not open it. */
@@ -88,4 +115,5 @@ export function resetViewInfo() {
   current = null;
   previousName = '';
   lastPressAt = 0;
+  recent = [];
 }

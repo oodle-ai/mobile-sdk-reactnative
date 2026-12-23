@@ -302,6 +302,24 @@ describe('the detail of a view', () => {
     expect(of('action')[0].device_battery_level).toBeUndefined();
   });
 
+  it('waits for a request that its screen started just before the view, and for no older one', async () => {
+    const poll = request('poll');
+    await vi.advanceTimersByTimeAsync(200);
+    const data = request('orders');
+    await vi.advanceTimersByTimeAsync(1);
+    sdk.OodleRum.startView('orders', 'Orders');
+    await vi.advanceTimersByTimeAsync(40);
+    data.finish();
+    await vi.advanceTimersByTimeAsync(300);
+    await flush();
+    expect(lastView('Orders').view_network_settled_ms).toBe(40);
+    sdk.OodleRum.startView('next', 'Next');
+    await vi.advanceTimersByTimeAsync(300);
+    poll.finish();
+    await flush();
+    expect(lastView('Next').view_network_settled_ms).toBeUndefined();
+  });
+
   it('has no time from a press that opened another view', async () => {
     sdk.OodleRum.startView('auto', 'Auto');
     await flush();

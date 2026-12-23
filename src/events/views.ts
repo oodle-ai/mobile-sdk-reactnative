@@ -5,7 +5,7 @@ import { getDeviceInfo, native, type AppLaunch, type NativeVitals } from '../cor
 import { getSession, isSessionExpired, peekSession } from '../core/session';
 import { attributesJSON, canRecord, emitViewUpdate, setViewCounter, type EventData } from './emit';
 import { releaseTap } from './held-tap';
-import { networkSettledMs, newViewRequests, setCurrentViewInfo, takePressToView, type ViewInfo } from './view-state';
+import { cutViewRequests, networkSettledMs, newViewRequests, setCurrentViewInfo, takePressToView, type ViewInfo } from './view-state';
 import { isoTime } from '../core/clock';
 import { guard, safeFrame, safeInterval, safeTimeout } from '../core/guard';
 
@@ -491,7 +491,7 @@ export function pauseViews() {
   const v = active;
   send(v, false);
   v.pausedAtMs = Date.now();
-  if (v.requests && v.requests.open > 0) v.requests.cut = true;
+  if (v.requests) cutViewRequests(v.requests);
   paused = v;
   active = null;
   stopRefreshTimer();

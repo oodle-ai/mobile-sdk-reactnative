@@ -5,12 +5,12 @@ import { newTraceIds, tracingHeaders } from '../core/tracing';
 import { actionIdOf, requestEnded, requestStarted, type ActionScope } from './action-scope';
 import { emit } from './emit';
 import { recordClientSpan } from './spans';
-import { viewRequestEnded, viewRequestStarted, type ViewRequests } from './view-state';
+import { viewRequestEnded, viewRequestStarted, type ViewRequest } from './view-state';
 
 /** What a request belongs to: the tap that caused it, and the view that it loads. */
 interface Cause {
   action: ActionScope | null;
-  view: ViewRequests | null;
+  view: ViewRequest | null;
 }
 
 function startCause(): Cause {
