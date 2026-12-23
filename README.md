@@ -195,6 +195,37 @@ npx oodle-rum-upload --service my-app --version 1.4.0 --build 112 \
 The API key must be able to change RUM settings. Do not use the RUM key
 that is in the app.
 
+### Updates over the air
+
+The bundles of updates over the air (EAS Update, CodePush) can have the
+same version and build number. The Metro plugin gives each release bundle
+a Debug ID, so each error gets the source map of its own bundle:
+
+```js
+// metro.config.js
+const { getDefaultConfig } = require('expo/metro-config'); // or '@react-native/metro-config'
+const { withOodleMetroConfig } = require('@oodle-ai/mobile-sdk-reactnative/metro');
+
+module.exports = withOodleMetroConfig(getDefaultConfig(__dirname));
+```
+
+Use `withOodleMetroConfig` last, around the other Metro plugins. Then
+upload the source map of each update too. `oodle-rum-upload` reads the
+Debug ID from the bundle file, and prints it:
+
+```bash
+npx expo export --platform ios --source-maps
+npx oodle-rum-upload --service my-app --version 1.4.0 --build 112 \
+  --sourcemap dist/_expo/static/js/ios/*.map --bundle main.jsbundle
+npx eas update --platform ios --input-dir dist --skip-bundler
+```
+
+It looks for the bundle next to the source map and in the Android and
+Xcode build folders. If it prints `No Debug ID`, give the path of the
+bundle in `--bundle`. An error never gets a source map that has another
+Debug ID. Without the plugin, the last upload of a version and build
+is used for all its bundles.
+
 ## Session replay
 
 Native code walks the view tree and describes each view as a wireframe

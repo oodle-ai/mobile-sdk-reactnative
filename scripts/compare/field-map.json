@@ -123,6 +123,7 @@
     { "reference": "error.is_crash", "oodle": ["error_is_crash"] },
     { "reference": "error.handling", "oodle": ["error_handling"] },
     { "reference": "error.source_type", "oodle": ["error_source_type"], "values": true },
+    { "reference": "_dd.debug_id", "oodle": ["error_debug_id"] },
     { "reference": "error.time_since_app_start", "oodle": ["error_time_since_app_start_ms"] },
     { "reference": "error.binary_images[]", "oodle": ["error_binary_images"] },
     { "reference": "error.threads[]", "oodle": ["error_threads"] },

@@ -56,6 +56,30 @@ reads it as any OTLP trace request, so it is not in
 - `url.full` has no query string, fragment or user info: `beforeSend`
   does not see spans.
 
+## A Debug ID names a bundle
+
+An update over the air changes the JavaScript but not the version or the
+build number, so these do not pick a source map. `metro/index.js` puts a
+Debug ID in each release bundle, `src/core/debug-id.ts` reads it for each
+JS error (`error_debug_id`), and `oodle-rum-upload` copies it from the
+bundle into the map (`debugId`). Keep the three in step: they share the
+marker `oodle-debug-id:`.
+
+- The ID is known before the bundle is serialized, because the serializer
+  of Expo also compiles the bundle to Hermes bytecode. It is a hash of the
+  source and the code of the modules: the same on each computer, and
+  another one when only line numbers change.
+- The ID goes on the first line of Metro's prelude, which has no source
+  map. No position moves, and the source map stays as it was.
+- The uploader reads the ID from the bundle file, not from the map: the
+  step that joins the maps of Metro and Hermes drops `debugId`, and Expo
+  writes an ID of its own there.
+- The plugin runs in the app's build. When it fails, it warns and the
+  build goes on with no ID. It loads Metro's own serializer files, whose
+  paths can change with a Metro version; `test/debug-id.test.ts` runs the
+  Metro of the React Native version in this repo.
+- A native crash has no Debug ID: its stack is not of the bundle.
+
 ## Sending: lose nothing, send nothing twice
 
 An app release is the only way to fix a shipped SDK, so the transport
