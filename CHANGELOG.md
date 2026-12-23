@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 The SDK now sends the data that the field comparison with the reference
 SDK listed as missing. The collector must have the new fields before an
