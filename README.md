@@ -23,6 +23,15 @@ cd ios && pod install   # bare React Native; Expo prebuild links it
 
 Build the app again after you install the package.
 
+If `pod install` stops with `unknown keyword: quirks_mode`, the app has
+`json` 3, which the old `activesupport` in the `Gemfile` of React Native
+0.73 cannot use. Add this line to the `Gemfile`, then run
+`bundle update json` and `bundle exec pod install`:
+
+```ruby
+gem 'json', '< 3'
+```
+
 ## Quick start
 
 ```tsx
