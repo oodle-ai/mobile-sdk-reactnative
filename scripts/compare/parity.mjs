@@ -95,10 +95,11 @@ const tapLabel = (name) => /\("(.*)"\)$/.exec(String(name))?.[1] ?? String(name)
 /**
  * An error that the app reported itself. The reference SDK 2.0 on Android
  * gives such an error the source "source", as an error of the JavaScript
- * engine has; that one is a crash.
+ * engine has; that one is a crash. It gives an app hang that source too,
+ * and a slow test machine can hang the app: that is not an error of the app.
  */
 const isHandledError = (e) =>
-  e.error_source === 'custom' || (e.sdk === 'reference' && e.error_source === 'source' && !e.is_crash);
+  e.error_source === 'custom' || (e.sdk === 'reference' && e.error_source === 'source' && !e.is_crash && !e.is_stall);
 
 // Two taps of the two SDKs at most this far apart are one touch. Both
 // date a tap at the touch, and the compare runs showed them 1 ms apart.

@@ -9,7 +9,8 @@ import { readNdjson } from '../ci/collector-lib.mjs';
  *   sdk, id (unique per event; a view update is one event), type
  *   (view|action|error|resource|long_task|...), session, view, screen,
  *   seq and active (view updates), action_type, name (action name or error
- *   message), error_source, is_crash, url, time_spent_ms, duration_ms
+ *   message), error_source, is_crash, is_stall (the app did not respond:
+ *   an iOS app hang or an Android ANR), url, time_spent_ms, duration_ms
  *   (long tasks), ts (ms).
  */
 export function fromOodle(e) {
@@ -27,6 +28,7 @@ export function fromOodle(e) {
     name: type === 'action' ? e.action_name : type === 'error' ? e.exception_message : undefined,
     error_source: e.error_source,
     is_crash: e.error_is_crash === 1,
+    is_stall: e.error_source === 'app_hang' || e.error_source === 'anr',
     url: e.url_full,
     trace: e.trace_id,
     time_spent_ms: e.view_time_spent_ms,
@@ -60,6 +62,7 @@ export function fromReference(e) {
     name: type === 'action' ? e.action?.target?.name : type === 'error' ? e.error?.message : undefined,
     error_source: e.error?.source,
     is_crash: e.error?.is_crash === true,
+    is_stall: e.error?.category === 'App Hang' || e.error?.category === 'ANR',
     url: e.resource?.url,
     // The reference SDK sends durations in nanoseconds.
     time_spent_ms: typeof e.view?.time_spent === 'number' ? e.view.time_spent / 1e6 : undefined,
