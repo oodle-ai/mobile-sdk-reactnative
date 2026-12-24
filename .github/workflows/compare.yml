@@ -23,6 +23,11 @@ name: Compare with the reference SDK
 # fixture as an Expo app with the three SDKs, also for the crash cases) or
 # fieldwork (a new React Native app, with the crash cases on
 # fixtures/crash-reporters). The daily run uses fieldwork-expo.
+# The older-app legs run the fieldwork fixture on React Native 0.73, on V8
+# (Android) and JavaScriptCore (iOS), next to each 2.x version of the
+# reference SDK that older apps use: all crash scenarios, and parity. The
+# leg of 2.14.0 also builds that app in a game host (fixtures/game-host)
+# and opens its screens late and twice (scripts/ci/game-host.sh).
 # `reference_setup`, `walk` and `second_reporter: none` make the app one
 # that uses only the RUM of the reference SDK (AGENTS.md).
 # Each job writes its reports to the job summary and keeps the collector
@@ -120,11 +125,12 @@ on:
           - 'off'
         default: 'on'
       jobs:
-        description: 'all (as the daily run), measure (only cost or endurance, with replay on), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
+        description: 'all (as the daily run), measure (only cost or endurance, with replay on), older-apps (only React Native 0.73 on V8 and JavaScriptCore with the reference SDK 2.x), crash (only the crash cases of three SDKs) or crash-trials (only the repeated JavaScript fatal case, on iOS)'
         type: choice
         options:
           - all
           - measure
+          - older-apps
           - crash
           - crash-trials
         default: all
@@ -169,7 +175,34 @@ env:
 jobs:
   sdk:
     runs-on: ubuntu-latest
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
     steps:
+      # The legs of the android and ios jobs. A leg can set its own app. A
+      # value that it does not set comes from the inputs. `jobs: all` with
+      # an input that changes the app still has the older-app legs, which
+      # do not read those inputs.
+      - name: Choose the legs
+        id: legs
+        env:
+          JOBS: ${{ inputs.jobs || 'all' }}
+          LIVE: ${{ inputs.live }}
+        run: |
+          older() {
+            jq -nc --arg v "$1" '{name: "older-app-reference-\($v)", replay: "on", fixture: "fieldwork",
+              react_native: "0.73.11", js_engine: "v8-jsc", reference_sdk: $v, reference_setup: "rum-only",
+              second_reporter: "none", skip_cost: "1", game_host: (if $v == "2.14.0" then "1" else "" end),
+              crash_scenarios: "js-fatal jvm-crash signal-crash offline collector-garbage"}'
+          }
+          replay() { jq -nc --arg r "$1" '{name: "replay-\($r)", replay: $r}'; }
+          if [ "$LIVE" = on ] || [ "$JOBS" = measure ]; then
+            LEGS=$(replay on)
+          elif [ "$JOBS" = older-apps ]; then
+            LEGS=$(older 2.14.0; older 2.0.2)
+          else
+            LEGS=$(replay on; replay off; older 2.14.0; older 2.0.2)
+          fi
+          echo "legs=$(jq -sc . <<< "$LEGS")" >> "$GITHUB_OUTPUT"
       # The fixture scripts stop on these too, but only after the SDK build
       # and in each job; this stops the run at once.
       - name: Check the inputs
@@ -209,15 +242,26 @@ jobs:
 
   android:
     needs: sdk
+    name: android (${{ matrix.leg.name }})
     if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
+        leg: ${{ fromJSON(needs.sdk.outputs.legs) }}
     env:
-      REPLAY: ${{ matrix.replay }}
+      REPLAY: ${{ matrix.leg.replay }}
+      FIXTURE: ${{ matrix.leg.fixture || inputs.fixture || 'fieldwork-expo' }}
+      FIXTURE_REACT_NATIVE: ${{ matrix.leg.react_native || inputs.react_native || '0.86.3' }}
+      JS_ENGINE: ${{ matrix.leg.js_engine || 'hermes' }}
+      REFERENCE_SDK_VERSION: ${{ matrix.leg.reference_sdk || inputs.reference_sdk || '3.11.0' }}
+      REFERENCE_SETUP: ${{ matrix.leg.reference_setup || inputs.reference_setup || 'demo' }}
+      SECOND_REPORTER_VERSION: ${{ matrix.leg.second_reporter || inputs.second_reporter || '8.14.3' }}
+      CRASH_SCENARIOS: ${{ matrix.leg.crash_scenarios || 'js-fatal' }}
+      SKIP_COST: ${{ matrix.leg.skip_cost || '0' }}
+      # run.sh runs the long walk in place of the cost part.
+      ENDURANCE_MIN: ${{ matrix.leg.skip_cost != '1' && inputs.endurance_min || '' }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
       SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
       SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
@@ -291,6 +335,35 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash scripts/compare/run.sh android "${{ env.FIXTURE_DIR }}/android/app/build/outputs/apk/release/app-release.apk" "${{ runner.temp }}/compare"
+      # In a build of its own: the host changes the first screen of the app.
+      - name: Create the app in the game host
+        if: matrix.leg.game_host == '1' && !cancelled()
+        env:
+          HOST: game
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+      - name: Build the game host APK
+        if: matrix.leg.game_host == '1' && !cancelled()
+        working-directory: ${{ env.FIXTURE_DIR }}/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Run the game host on the emulator
+        if: matrix.leg.game_host == '1' && !cancelled()
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 31
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          ram-size: 4096M
+          disk-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/ci/game-host.sh android "${{ env.FIXTURE_DIR }}/android/app/build/outputs/apk/release/app-release.apk" "${{ runner.temp }}/compare/game-host"
       # Did the reference SDK record replay? Its servers say, from one launch
       # of the last part (run.sh), which has a name of its own.
       - name: Check what the reference servers stored
@@ -305,7 +378,7 @@ jobs:
       - if: always() && inputs.live != 'on'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compare-android-replay-${{ matrix.replay }}
+          name: compare-android-${{ matrix.leg.name }}
           path: ${{ runner.temp }}/compare
       - if: always() && inputs.live == 'on'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -323,15 +396,26 @@ jobs:
 
   ios:
     needs: sdk
+    name: ios (${{ matrix.leg.name }})
     if: ${{ inputs.jobs != 'crash' && inputs.jobs != 'crash-trials' }}
     runs-on: macos-15
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        replay: ${{ fromJSON((inputs.live == 'on' || inputs.jobs == 'measure') && '["on"]' || '["on","off"]') }}
+        leg: ${{ fromJSON(needs.sdk.outputs.legs) }}
     env:
-      REPLAY: ${{ matrix.replay }}
+      REPLAY: ${{ matrix.leg.replay }}
+      FIXTURE: ${{ matrix.leg.fixture || inputs.fixture || 'fieldwork-expo' }}
+      FIXTURE_REACT_NATIVE: ${{ matrix.leg.react_native || inputs.react_native || '0.86.3' }}
+      JS_ENGINE: ${{ matrix.leg.js_engine || 'hermes' }}
+      REFERENCE_SDK_VERSION: ${{ matrix.leg.reference_sdk || inputs.reference_sdk || '3.11.0' }}
+      REFERENCE_SETUP: ${{ matrix.leg.reference_setup || inputs.reference_setup || 'demo' }}
+      SECOND_REPORTER_VERSION: ${{ matrix.leg.second_reporter || inputs.second_reporter || '8.14.3' }}
+      CRASH_SCENARIOS: ${{ matrix.leg.crash_scenarios || 'js-fatal' }}
+      SKIP_COST: ${{ matrix.leg.skip_cost || '0' }}
+      # run.sh runs the long walk in place of the cost part.
+      ENDURANCE_MIN: ${{ matrix.leg.skip_cost != '1' && inputs.endurance_min || '' }}
       LIVE: ${{ inputs.live == 'on' && '1' || '0' }}
       SKIP_CRASH: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
       SKIP_PARITY: ${{ (inputs.live == 'on' || inputs.jobs == 'measure') && '1' || '0' }}
@@ -365,7 +449,7 @@ jobs:
             fi
       # The Expo app needs Swift 6.2. The default Xcode of this image is older.
       - name: Select Xcode 26 for the Expo app
-        if: inputs.fixture != 'fieldwork'
+        if: env.FIXTURE != 'fieldwork'
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Install ccache
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
@@ -398,8 +482,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/ccache
-          key: ccache-v2-ios-latest-none
-          restore-keys: ccache-v2-ios-latest-
+          key: ccache-v2-ios-${{ matrix.leg.react_native || 'latest' }}-none
+          restore-keys: ccache-v2-ios-${{ matrix.leg.react_native || 'latest' }}-
       - name: Configure ccache
         run: |
           ccache --set-config max_size=3G
@@ -440,6 +524,46 @@ jobs:
           command: scripts/ci/macos-tools.sh axe
       - name: Compare on the simulator
         run: bash scripts/compare/run.sh ios "$FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/OodleExample.app" "$RUNNER_TEMP/compare"
+      # In a build of its own: the host changes the first screen of the app.
+      - name: Create the app in the game host
+        if: matrix.leg.game_host == '1' && !cancelled()
+        env:
+          HOST: game
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
+      - name: Install pods in the game host
+        if: matrix.leg.game_host == '1' && !cancelled()
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            set -eo pipefail
+            cd "${{ env.FIXTURE_DIR }}/ios"
+            bundle install
+            bundle exec pod install
+      - name: Build the game host for the simulator
+        if: matrix.leg.game_host == '1' && !cancelled()
+        working-directory: ${{ env.FIXTURE_DIR }}/ios
+        run: |
+          LOG="$RUNNER_TEMP/compare/xcodebuild-game-host.log"
+          if ! xcodebuild -workspace OodleExample.xcworkspace -scheme OodleExample \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            C_COMPILER_LAUNCHER="$(command -v ccache)" CLANG_ENABLE_EXPLICIT_MODULES=NO \
+            CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1; then
+            grep -E "error:|The following build commands failed" -A4 "$LOG" | head -150
+            exit 1
+          fi
+      - name: Run the game host on the simulator
+        if: matrix.leg.game_host == '1' && !cancelled()
+        run: bash scripts/ci/game-host.sh ios "$FIXTURE_DIR/ios/build/Build/Products/Release-iphonesimulator/OodleExample.app" "$RUNNER_TEMP/compare/game-host"
       # Did the reference SDK record replay? Its servers say, from one launch
       # of the last part (run.sh), which has a name of its own.
       - name: Check what the reference servers stored
@@ -454,7 +578,7 @@ jobs:
       - if: always() && inputs.live != 'on'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compare-ios-replay-${{ matrix.replay }}
+          name: compare-ios-${{ matrix.leg.name }}
           path: ${{ runner.temp }}/compare
       - if: always() && inputs.live == 'on'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

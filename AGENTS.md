@@ -414,7 +414,10 @@ only with a cleartext setting); each crash check also requires a crash
 report from it. A failed Android run keeps the device log in
 `scenarios-logcat.txt` in the collector artifact. A crash handler that
 does not pass a crash on breaks the other SDK, and that is what
-customers who move from the reference SDK run.
+customers who move from the reference SDK run. React Native 0.73 runs on
+Hermes and also, in jobs of its own, on V8 (Android) and JavaScriptCore
+(iOS). The smoke run has an unhandled promise rejection, which each engine
+reports in its own way; `check-collector.mjs` names the known gap.
 
 The `Compare with the reference SDK` workflow (`scripts/compare/run.sh`,
 each day and on request) runs the same fixture build with a soak walk
@@ -573,6 +576,25 @@ their Expo plugins, and the reference SDK's plugin needs its v3.
 - `walk: actions` makes the soak walk mostly custom actions, with few
   errors (`STEPS` in `fixtures/fieldwork/src/soak.ts`), as in an app that
   reports its own events.
+
+The older-app legs (`jobs: older-apps`, and in the daily run) are the
+Fieldwork fixture on React Native 0.73 with `JS_ENGINE=v8-jsc`: V8 on
+Android and JavaScriptCore on iOS (`use-v8-jsc.mjs`). These engines have
+other stack formats than Hermes and lack its promise rejection hook, so
+a pass on Hermes says nothing about them. Each leg runs next to one 2.x
+version of the reference SDK, with all crash scenarios and parity, and no
+cost part. 2.0.x has no setting for an endpoint: `create-fixture.sh` adds
+one to its native code (`add-reference-v2.0-endpoint.mjs`), and
+`fixtures/fieldwork-reference-v2.0` has the API that differs from 2.14.
+
+`fixtures/game-host` stands for a game that shows React Native screens on
+top of its own: a native first screen that draws its own frames, and
+React Native that starts late, ends, and starts again in one process.
+`scripts/ci/game-host.sh` runs it and checks the data. It has no game
+engine, because a build of one needs a license, so it does not test the
+signal handlers or the memory use of an engine. It also runs on an Android
+phone: build with `FIXTURE_HOST=localhost` and run with `PHONE=1`. CI has
+no phone, and an iPhone needs a signed build, which no script makes.
 
 The crash cases of the `crash-reporters` jobs run on the Expo app with
 `fieldwork-expo`: it has the same native module for the faults
