@@ -79,4 +79,4 @@ if [ "$(app_pid | awk '{ print $1 }')" = "$PID" ]; then echo same > "$OUT/proces
 background_app
 sleep 15
 kill_app
-node "$HERE/check-game-host.mjs" --out "$OUT" --platform "$PLATFORM" --open-after-ms "$OPEN_AFTER_MS"
+node "$HERE/check-game-host.mjs" --out "$OUT" --open-after-ms "$OPEN_AFTER_MS"

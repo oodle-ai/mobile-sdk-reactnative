@@ -417,7 +417,7 @@ does not pass a crash on breaks the other SDK, and that is what
 customers who move from the reference SDK run. React Native 0.73 runs on
 Hermes and also, in jobs of its own, on V8 (Android) and JavaScriptCore
 (iOS). The smoke run has an unhandled promise rejection, which each engine
-reports in its own way; `check-collector.mjs` names the known gap.
+reports in its own way.
 
 The `Compare with the reference SDK` workflow (`scripts/compare/run.sh`,
 each day and on request) runs the same fixture build with a soak walk
