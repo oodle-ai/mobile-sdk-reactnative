@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Unhandled promise rejections are reported on V8 and JavaScriptCore too.
   Before, the SDK reported them on Hermes only. The SDK now depends on the
