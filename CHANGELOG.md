@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Unhandled promise rejections are reported on V8 and JavaScriptCore too.
+  Before, the SDK reported them on Hermes only. The SDK now depends on the
+  `promise` package, which React Native uses on these engines.
+
 ## 0.2.0
 
 The SDK now sends the data that the field comparison with the reference

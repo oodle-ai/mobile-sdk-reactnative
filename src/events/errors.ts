@@ -186,21 +186,45 @@ export function uninstallErrorTracking() {
   errorTrackingInstalled = false;
 }
 
+interface RejectionOptions {
+  allRejections: boolean;
+  onUnhandled: (id: number, rejection: unknown) => void;
+  onHandled: (id: number) => void;
+}
+
 interface HermesLike {
-  enablePromiseRejectionTracker?: (opts: {
-    allRejections: boolean;
-    onUnhandled: (id: number, rejection: unknown) => void;
-    onHandled: (id: number) => void;
-  }) => void;
+  enablePromiseRejectionTracker?: (opts: RejectionOptions) => void;
+}
+
+declare const require: (id: string) => unknown;
+
+/**
+ * Starts the tracker of the Promise that the app uses. Hermes has its own
+ * Promise and tracker. On V8 and JavaScriptCore, React Native replaces the
+ * Promise with the `promise` package, which has a tracker too. React Native
+ * starts that tracker in development builds only.
+ */
+function enableRejectionTracker(options: RejectionOptions) {
+  const hermes = (globalThis as unknown as { HermesInternal?: HermesLike }).HermesInternal;
+  if (hermes?.enablePromiseRejectionTracker) {
+    hermes.enablePromiseRejectionTracker(options);
+    return;
+  }
+  if (hermes) return;
+  // In a try block, so that Metro bundles an app that does not have the package.
+  try {
+    const tracking = require('promise/setimmediate/rejection-tracking') as { enable(opts: RejectionOptions): void };
+    tracking.enable(options);
+  } catch {
+    // This app gets no report of unhandled rejections.
+  }
 }
 
 function installPromiseRejectionTracking() {
-  const hermes = (globalThis as unknown as { HermesInternal?: HermesLike }).HermesInternal;
-  if (!hermes?.enablePromiseRejectionTracker) return;
   const dev = Boolean((globalThis as unknown as { __DEV__?: boolean }).__DEV__);
   // This replaces React Native's own development tracker, so in a
   // development build the warning it showed is kept.
-  hermes.enablePromiseRejectionTracker({
+  enableRejectionTracker({
     allRejections: true,
     onUnhandled: guarded((_id: number, rejection: unknown) => {
       addError(rejection, undefined, 'promise');
