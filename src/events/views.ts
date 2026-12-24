@@ -13,7 +13,7 @@ import { guard, safeFrame, safeInterval, safeTimeout } from '../core/guard';
 const VIEW_REFRESH_MS = 30_000;
 /** A change in a view's counts is sent at most this often. */
 const UPDATE_THROTTLE_MS = 3000;
-/** A first view later than this after process start is not a cold start. */
+/** A launch that takes longer than this is not one that the user waited for. */
 const LAUNCH_WINDOW_MS = 60_000;
 /** How long a return that is a launch waits for the app to start the view of its new screen. */
 const REMOUNT_WAIT_MS = 5000;
@@ -82,7 +82,7 @@ let throttleTimer: ReturnType<typeof setTimeout> | null = null;
 let firstViewSeen = false;
 let fullyDisplayedReported = false;
 /** The launch that waits for its first view. */
-let launch: (AppLaunch & { shownAtMs?: number }) | null = null;
+let launch: AppLaunch | null = null;
 let remountTimer: ReturnType<typeof setTimeout> | null = null;
 /** The start of the last launch that has its app start time, or 0. */
 let launchStartMs = 0;
@@ -293,9 +293,10 @@ function markPrewarmed(view: ActiveView) {
 
 /**
  * Reads the launch that the next view measures. Android native code gives
- * each launch, also one in a process that ran before. Where native code
- * does not know (iOS, or native code older than this JS), the first view
- * measures from the start of the process.
+ * each launch, also one in a process that ran before. iOS native code gives
+ * the one launch of the process, when the app is active. Where native code
+ * does not know (it is older than this JS), the first view measures from
+ * the start of the process.
  */
 function readLaunch() {
   const next = native.takeLaunch();
@@ -309,7 +310,9 @@ function readLaunch() {
 function measureLaunch(view: ActiveView) {
   const l = launch;
   launch = null;
-  if (!l || Date.now() - l.startMs > LAUNCH_WINDOW_MS) return;
+  // On iOS a launch can end a long time before the first view: a game can
+  // open its React Native screens later. That time is not part of it.
+  if (!l || (l.shownAtMs ?? Date.now()) - l.startMs > LAUNCH_WINDOW_MS) return;
   // The app can report the full display of this launch too.
   launchStartMs = 0;
   fullyDisplayedReported = false;
@@ -323,6 +326,16 @@ function measureLaunch(view: ActiveView) {
   // The frame after the first view's render is the first one the user sees.
   if (l.shownAtMs) shown(l.shownAtMs);
   else safeFrame(() => shown(Date.now()));
+}
+
+/**
+ * iOS: the app became active, which ends its launch. A view that started
+ * before that gets its app start time now.
+ */
+export function measureLaunchOfOpenView() {
+  if (!active) return;
+  readLaunch();
+  measureLaunch(active);
 }
 
 /**
@@ -513,7 +526,8 @@ export function resumeViews() {
     return;
   }
   if (!paused) return;
-  if (launch) {
+  // Only Android makes the screen again.
+  if (launch && launch.shownAtMs === undefined) {
     waitForRemount(launch);
     return;
   }
@@ -537,6 +551,8 @@ export function resumeViews() {
   setCurrentViewInfo(v);
   send(v, false);
   ensureRefreshTimer();
+  // iOS: the view started in the background, before the app was active.
+  if (launch) measureLaunch(v);
 }
 
 /** Session ended: the open view belongs to the old session. */

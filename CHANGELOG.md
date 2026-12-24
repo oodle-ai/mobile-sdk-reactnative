@@ -5,6 +5,11 @@
 - Unhandled promise rejections are reported on V8 and JavaScriptCore too.
   Before, the SDK reported them on Hermes only. The SDK now depends on the
   `promise` package, which React Native uses on these engines.
+- iOS: the app start time (`app_start_ms`) ends when the app becomes
+  active, as that of the reference SDK does. Before, it ended at the first
+  view. An app that opens its React Native screens later, such as a game,
+  had the time until then in its app start time, or got no app start time
+  after one minute.
 
 ## 0.2.0
 

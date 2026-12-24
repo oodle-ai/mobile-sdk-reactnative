@@ -12,7 +12,7 @@ let sdk: typeof import('../src/index');
 let emitAppState: (state: string) => void;
 
 /** Starts the SDK `afterMs` after the process. `takeLaunch` false is native code that has no such method. */
-async function start(afterMs: number, takeLaunch = true) {
+async function start(afterMs: number, takeLaunch = true, os: 'android' | 'ios' = 'android') {
   vi.resetModules();
   vi.setSystemTime(PROCESS_START + afterMs);
   const store = new Map<string, string>();
@@ -24,8 +24,10 @@ async function start(afterMs: number, takeLaunch = true) {
     storageSetAsync: async (k: string, v: string) => (store.set(k, v), true),
     ...(takeLaunch ? { takeLaunch: () => (launches.length ? launches.shift() : '{}') } : {}),
   };
+  const rn = (await import('react-native')) as unknown as { emitAppState: (s: string) => void; Platform: { OS: string } };
+  rn.Platform.OS = os;
+  ({ emitAppState } = rn);
   sdk = await import('../src/index');
-  ({ emitAppState } = (await import('react-native')) as unknown as { emitAppState: (s: string) => void });
   const transport = await import('../src/core/transport');
   transport.setPoster(async (_url, _headers, body) => {
     const lines = (typeof body === 'string' ? body : strFromU8(gunzipSync(body))).split('\n').map((l) => JSON.parse(l));
@@ -191,5 +193,58 @@ describe('the app start time', () => {
     expect(home.app_start_type).toBe('cold');
     expect(home.app_start_ms).toBeGreaterThanOrEqual(800);
     expect(cart.app_start_type).toBeUndefined();
+  });
+});
+
+describe('the app start time on iOS', () => {
+  const active = (afterMs: number) =>
+    JSON.stringify({ type: 'cold', startMs: PROCESS_START, shownAtMs: PROCESS_START + afterMs });
+
+  it('ends when the app became active, not when a game opens its first screen', async () => {
+    launches = [active(2900)];
+    await start(20_000, true, 'ios');
+    sdk.OodleRum.startView('home', 'Home');
+    await vi.advanceTimersByTimeAsync(100);
+    sdk.OodleRum.startView('cart', 'Cart');
+    const [home, cart] = await views();
+    expect(home).toMatchObject({ app_start_type: 'cold', app_start_ms: 2900 });
+    expect(cart.app_start_ms).toBeUndefined();
+  });
+
+  it('is on the first view also when that opens after minutes in the game', async () => {
+    launches = [active(2900)];
+    await start(600_000, true, 'ios');
+    sdk.OodleRum.startView('home', 'Home');
+    expect((await views())[0].app_start_ms).toBe(2900);
+  });
+
+  it('comes to a view that started before the app was active', async () => {
+    await start(500, true, 'ios');
+    sdk.OodleRum.startView('home', 'Home');
+    await vi.advanceTimersByTimeAsync(300);
+    launches = [active(800)];
+    emitAppState('active');
+    const all = await views();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ app_start_type: 'cold', app_start_ms: 800 });
+  });
+
+  it('keeps the view that started in the background, and gives it the time', async () => {
+    await start(500, true, 'ios');
+    sdk.OodleRum.startView('home', 'Home');
+    emitAppState('background');
+    await vi.advanceTimersByTimeAsync(3000);
+    launches = [active(3500)];
+    emitAppState('active');
+    const all = await views();
+    expect(all).toHaveLength(1);
+    expect(all[0].app_start_ms).toBe(3500);
+  });
+
+  it('has none when the app became active minutes after the process started', async () => {
+    launches = [active(300_000)];
+    await start(301_000, true, 'ios');
+    sdk.OodleRum.startView('home', 'Home');
+    expect((await views())[0].app_start_ms).toBeUndefined();
   });
 });

@@ -54,9 +54,9 @@ export interface Spec extends TurboModule {
   getDeviceState(): string;
 
   /**
-   * Android: the launch of the app since the last call, once. JSON object
-   * `{type, startMs, savedState}`, or `{}` for none. Null when native code
-   * does not know (iOS): the start of the process then gives the launch.
+   * The launch of the app since the last call, once. JSON object
+   * `{type, startMs, savedState}`, or `{}` for none. iOS adds `shownAtMs`,
+   * when the app became active, and gives no launch before that.
    */
   takeLaunch(): string | null;
 
