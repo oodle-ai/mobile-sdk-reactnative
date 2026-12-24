@@ -248,8 +248,15 @@ reference SDK:
 A return that is a launch starts a new view, so the view that the app
 left keeps the app start time that it has. The app is active before React
 has made the new screen (a second before, on an emulator), so the new view
-waits for the app's `startView` (`waitForRemount`). iOS, and native code older
-than the JS, measure the first view from the start of the process.
+waits for the app's `startView` (`waitForRemount`). Native code older than
+the JS gives no launch: the first view then measures from the start of the
+process to its first frame.
+
+On iOS a process has one launch, from its start until the app becomes
+active, as in the reference SDK 2.x. `OodleLaunch` records that moment
+from `+load`: React Native can start a long time after it, when a game
+opens its screens. The first view can also start before the app is active.
+It then gets the time at that moment (`measureLaunchOfOpenView`).
 
 ## Only user activity starts a session
 

@@ -7,7 +7,7 @@ import { canRecord, emit } from './emit';
 import { drainNativeEvents } from './errors';
 import { releaseTap } from './held-tap';
 import { startLongTaskTracking, stopLongTaskTracking } from './longtasks';
-import { flushActiveView, pauseViews, resumeViews } from './views';
+import { flushActiveView, measureLaunchOfOpenView, pauseViews, resumeViews } from './views';
 import { guard, guarded, safeInterval } from '../core/guard';
 
 /**
@@ -96,7 +96,11 @@ function onChange(state: AppStateStatus) {
   // iOS reports 'inactive' for the app switcher and system sheets; the
   // app is still on screen, so only 'background' counts as leaving.
   if (state === 'background') toBackground();
-  else if (state === 'active') toForeground();
+  else if (state === 'active') {
+    // The first time, iOS goes from 'inactive' to 'active': no return to the app.
+    if (foreground && Platform.OS === 'ios') guard(measureLaunchOfOpenView);
+    toForeground();
+  }
 }
 
 export function installLifecycle(h: LifecycleHooks) {

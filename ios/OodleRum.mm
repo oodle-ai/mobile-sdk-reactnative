@@ -172,10 +172,9 @@ RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, getDeviceState)
   return [OodleRumImpl.shared deviceState];
 }
 
-// Android only: iOS measures a launch from the start of the process.
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSString *, takeLaunch)
 {
-  return nil;
+  return [OodleRumImpl.shared takeLaunch];
 }
 
 RCT_EXPORT_SYNCHRONOUS_TYPED_METHOD(NSNumber *, startVitals)

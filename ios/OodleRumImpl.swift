@@ -240,6 +240,23 @@ public final class OodleRumImpl: NSObject {
     return Double(start.tv_sec) * 1000 + Double(start.tv_usec) / 1000
   }
 
+  private let launchLock = NSLock()
+  private var launchTaken = false
+
+  /// The launch of the app, once: from the start of the process until the
+  /// app became active. JSON, or `{}` for none. It is none until the app is
+  /// active, and in a process that the system started early.
+  @objc public func takeLaunch() -> String {
+    launchLock.lock()
+    defer { launchLock.unlock() }
+    let shownAtMs = OodleLaunch.firstActiveMs()
+    guard !launchTaken, shownAtMs > 0 else { return "{}" }
+    launchTaken = true
+    let startMs = Self.processStartMs()
+    guard startMs > 0 else { return "{}" }
+    return Self.json(["type": "cold", "startMs": startMs, "shownAtMs": shownAtMs])
+  }
+
   // MARK: Storage
 
   private func fileURL(_ key: String) -> URL {

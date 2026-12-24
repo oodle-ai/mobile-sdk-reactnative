@@ -50,6 +50,8 @@ export interface AppLaunch {
   startMs: number;
   /** Android had ended the app in the background, and gave it its saved state. */
   savedState: boolean;
+  /** Wall clock time the launch ended, where native code knows it (iOS: the app became active). */
+  shownAtMs?: number;
 }
 
 export interface NativeVitals {
@@ -308,7 +310,12 @@ export const native = {
     const l = parseObject(call((m) => (typeof m.takeLaunch === 'function' ? m.takeLaunch() : null), null));
     if (!l) return undefined;
     if ((l.type !== 'cold' && l.type !== 'warm') || typeof l.startMs !== 'number' || !(l.startMs > 0)) return null;
-    return { type: l.type, startMs: l.startMs, savedState: l.savedState === true };
+    return {
+      type: l.type,
+      startMs: l.startMs,
+      savedState: l.savedState === true,
+      ...(typeof l.shownAtMs === 'number' && l.shownAtMs >= l.startMs ? { shownAtMs: l.shownAtMs } : {}),
+    };
   },
   startVitals: () => call((m) => m.startVitals(), false),
   stopVitals: () => call((m) => (typeof m.stopVitals === 'function' ? m.stopVitals() : false), false),
