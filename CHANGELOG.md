@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Android 12 and later: a crash in native code has its stack also when the
+  system took more than a second to write the crash record, as it can for a
+  large app. Before, the SDK sent such a crash without a stack and threads.
+
 ## 0.2.1
 
 - Unhandled promise rejections are reported on V8 and JavaScriptCore too.

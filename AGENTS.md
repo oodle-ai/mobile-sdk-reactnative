@@ -207,7 +207,11 @@ first.
   walk is left out (`gRecovered`): a VM can use such signals often.
 - Android: the stack of a crash in native code comes from the tombstone
   that `ApplicationExitInfo` gives from Android 12
-  (`Tombstone.kt`, a reader of the few fields that the SDK sends).
+  (`Tombstone.kt`, a reader of the few fields that the SDK sends). When
+  the process ended more than a second after the crash, the system gives
+  the tombstone in a second record with the same process id, and only to a
+  caller that asks for more records than it keeps (`ExitReasons.kt`). The
+  scenario `signal-crash-slow-dump` makes such a crash.
 - The collector makes the issue key of these stacks without addresses. It
   knows them by `error_source_type`.
 

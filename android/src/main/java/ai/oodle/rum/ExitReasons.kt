@@ -22,6 +22,13 @@ object ExitReasons {
   private const val MAX_TRACE_READ_BYTES = 512_000
   /** A tombstone also has memory dumps, and the threads come first. */
   private const val MAX_TOMBSTONE_READ_BYTES = 4_000_000
+  /**
+   * The system keeps 16 exits of an app. It adds the tombstones that belong
+   * to none of them only when the caller asks for more than it has.
+   */
+  private const val MAX_EXITS = 64
+  /** The longest time between a crash and the end of its process. */
+  private const val MAX_DUMP_MS = 60_000L
 
   fun consume(context: Context, storage: Storage): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
@@ -32,7 +39,8 @@ object ExitReasons {
   private fun consumeR(context: Context, storage: Storage): String? {
     val am = context.getSystemService(ActivityManager::class.java) ?: return null
     val processName = context.applicationInfo.processName ?: context.packageName
-    val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 16).filter { it.processName == processName }
+    val all = am.getHistoricalProcessExitReasons(context.packageName, 0, MAX_EXITS)
+    val exits = all.filter { it.processName == processName }
     val last = storage.get(LAST_EXIT_KEY)?.toLongOrNull()
     val newest = exits.maxOfOrNull { it.timestamp } ?: 0L
     // On the first start with the SDK, the exits are from before the SDK
@@ -49,11 +57,11 @@ object ExitReasons {
         .filter { it.timestamp > last }
         .filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR }
         .maxByOrNull { it.timestamp } ?: return null
-    return toJson(exit).toString()
+    return toJson(exit, all).toString()
   }
 
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun toJson(exit: ApplicationExitInfo): JSONObject {
+  private fun toJson(exit: ApplicationExitInfo, all: List<ApplicationExitInfo>): JSONObject {
     val json = JSONObject()
     json.put("timestamp", exit.timestamp)
     val meta = JSONObject().put("process", exit.processName)
@@ -73,11 +81,27 @@ object ExitReasons {
       json.put("source", "native")
       // Android 11 has the record of a native crash without its trace.
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        safely { read(exit, MAX_TOMBSTONE_READ_BYTES)?.let { putTombstone(json, meta, Tombstone.parse(it)) } }
+        safely { readTombstone(exit, all)?.let { putTombstone(json, meta, Tombstone.parse(it)) } }
       }
     }
     return json
   }
+
+  /**
+   * The tombstone of a native crash. The system adds it to the exit only when
+   * the process ended within a second after the crash. The write of a
+   * tombstone can take longer (many threads, a long device log), and the
+   * tombstone is then in a record of its own with the same process id.
+   */
+  @RequiresApi(Build.VERSION_CODES.S)
+  private fun readTombstone(exit: ApplicationExitInfo, all: List<ApplicationExitInfo>): ByteArray? =
+    read(exit, MAX_TOMBSTONE_READ_BYTES)
+      ?: all
+        .filter { it !== exit && it.pid == exit.pid && it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+        // The system uses a process id again, so an old crash can have it too.
+        .filter { exit.timestamp - it.timestamp in 0..MAX_DUMP_MS }
+        .sortedByDescending { it.timestamp }
+        .firstNotNullOfOrNull { read(it, MAX_TOMBSTONE_READ_BYTES) }
 
   private fun putTombstone(json: JSONObject, meta: JSONObject, t: Tombstone) {
     json.put("stack", t.stack)
