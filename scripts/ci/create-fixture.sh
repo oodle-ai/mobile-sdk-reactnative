@@ -125,6 +125,10 @@ esac
 if grep -q "'activesupport'.*'< 7.1.0'" Gemfile && ! grep -q "gem 'json'" Gemfile; then
   printf "\ngem 'json', '< 3'\n" >> Gemfile
 fi
+# The template finds the Swift libraries through TOOLCHAIN_DIR. With an
+# Xcode that has the Metal toolchain, that can be the Metal toolchain, which
+# has no Swift libraries, and an app with Swift pods then does not link.
+sed -i.bak 's|$(TOOLCHAIN_DIR)/usr/lib/swift|$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift|' ios/OodleExample.xcodeproj/project.pbxproj
 # The second reporter's own file replaces the one that starts none.
 if [ -n "${SECOND_REPORTER_VERSION:-}" ]; then
   cp "$REPO/fixtures/fieldwork-expo/src/telemetry/second.ts" src/telemetry/second.ts
