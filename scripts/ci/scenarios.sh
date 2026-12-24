@@ -48,6 +48,28 @@ if [ "$PLATFORM" = android ]; then
   # A fatal signal. The shell user cannot signal an app process, so this
   # needs root, which emulator images without Play services allow.
   signal_crash() { adb shell kill -SEGV "$(app_pid)"; }
+  # The same signal, but the system takes more than a second to write the
+  # tombstone, as it can for a large app. It then does not add the tombstone
+  # to the exit record. The writer first waits for tombstoned, which is
+  # stopped, so that it cannot finish before the first stop. Then it runs in
+  # short steps, because it takes the time of the crash in one of them. An
+  # error must not leave a process stopped.
+  slow_signal_crash() {
+    adb shell "kill -STOP \$(pidof tombstoned)
+      kill -SEGV $(app_pid)
+      sleep 1
+      writer=\$(pidof crash_dump64 crash_dump32)
+      kill -STOP \$writer
+      kill -CONT \$(pidof tombstoned)
+      for i in \$(seq 8); do
+        kill -CONT \$writer 2> /dev/null
+        sleep 0.03
+        kill -STOP \$writer 2> /dev/null
+        sleep 1.3
+        [ -n \"\$(pidof crash_dump64 crash_dump32)\" ] || break
+      done
+      kill -CONT \$writer 2> /dev/null" || true
+  }
   after_crash() {
     # A crash dialog in front would hide the next start.
     adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
@@ -128,7 +150,7 @@ reference_crash() { grep -F "\"scenario\":\"$1\"" "${2:-$REFERENCE}" 2> /dev/nul
 offline_actions_sent() { [ "$(count '"action_name":"Offline action')" -ge 3 ]; }
 walk_done() { [ "$(count "\"action_name\":\"soak:done:$1\"")" -gt 0 ]; }
 
-# crash_run <name> <order> <self|jvm|signal> [reference: store|drop]
+# crash_run <name> <order> <self|jvm|signal|slow-signal> [reference: store|drop]
 crash_run() {
   local name="$1" order="$2" how="$3" reference="${4:-store}" crashes pid file="$REFERENCE"
   [ "$reference" = store ] || file="$DROPPED"
@@ -140,6 +162,7 @@ crash_run() {
   case "$how" in
     jvm) jvm_crash ;;
     signal) signal_crash ;;
+    slow-signal) slow_signal_crash ;;
     self) ;; # The app throws the JS fatal error itself.
   esac
   wait_for "the app to end" 30 pid_gone "$pid"
@@ -155,7 +178,7 @@ crash_run() {
   # delay of the reference SDK.
   # With dropped uploads, the wait also keeps a late upload of this crash
   # out of the next run.
-  if [ "$how" != signal ] || [ "$REFERENCE_SIGNAL_CRASH" = 1 ]; then
+  if [[ "$how" != *signal ]] || [ "$REFERENCE_SIGNAL_CRASH" = 1 ]; then
     wait_for "the reference SDK crash report of $name" 90 reference_crash "after-$name" "$file" || true
   fi
   echo "$name" >> "$RAN"
@@ -206,6 +229,7 @@ if runs signal-crash; then
       *) crash_run signal-crash oodle-first signal ;;
     esac
     crash_run signal-crash-reference-first reference-first signal
+    if [ "$PLATFORM" = android ]; then crash_run signal-crash-slow-dump oodle-first slow-signal; fi
   else
     echo "SKIP signal-crash: adb root is not available on this emulator image"
   fi
