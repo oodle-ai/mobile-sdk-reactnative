@@ -92,6 +92,14 @@ const tapsOf = new Map(bothLaunches.filter((l) => Array.isArray(l.taps)).map((l)
 const tapsMissed = bothLaunches.flatMap((l) => l.taps_missed ?? []);
 /** The label of an Oodle tap: its name is `Pressable ("Orders")`. */
 const tapLabel = (name) => /\("(.*)"\)$/.exec(String(name))?.[1] ?? String(name);
+/**
+ * An error that the app reported itself. The reference SDK 2.0 on Android
+ * gives such an error the source "source", as an error of the JavaScript
+ * engine has; that one is a crash.
+ */
+const isHandledError = (e) =>
+  e.error_source === 'custom' || (e.sdk === 'reference' && e.error_source === 'source' && !e.is_crash);
+
 // Two taps of the two SDKs at most this far apart are one touch. Both
 // date a tap at the touch, and the compare runs showed them 1 ms apart.
 const SAME_TOUCH_MS = 50;
@@ -183,7 +191,7 @@ for (const launch of launches) {
     tally(ev.filter((e) => e.type === 'action' && e.action_type === 'custom').map((e) => e.name)),
   );
   check('handled-errors', 'must', (ev) =>
-    tally(ev.filter((e) => e.type === 'error' && e.error_source === 'custom').map((e) => e.name)),
+    tally(ev.filter((e) => e.type === 'error' && isHandledError(e)).map((e) => e.name)),
   );
   check('crashes', 'must', (ev) => ev.filter((e) => e.type === 'error' && e.is_crash).length);
   const [oodleApi, referenceApi] = per((ev) => tally(ev.filter(isApiRequest).map((e) => path0(e.url))));
@@ -256,7 +264,11 @@ for (const launch of launches) {
       'expected',
     ]);
   }
-  check('screens', 'must', (ev) => [...new Set(lastViewUpdates(ev).map((v) => v.screen))].sort().join(', '));
+  check('screens', 'must', (ev) => 
+    // The reference SDK 2.x on Android can also make a view of the
+    // activity, which is not a screen of the app.
+    [...new Set(lastViewUpdates(ev).map((v) => v.screen))].filter((s) => !/\.MainActivity$/.test(s ?? '')).sort().join(', '),
+  );
   check('views', 'info', (ev) => lastViewUpdates(ev).length);
   check('views-closed', 'info', (ev) => lastViewUpdates(ev).filter((v) => v.active === false).length);
   check('long-tasks', 'info', (ev) => ev.filter((e) => e.type === 'long_task').length);

@@ -447,9 +447,10 @@ jobs:
             else
               scripts/ci/create-fixture.sh "$FIXTURE_REACT_NATIVE" oodle-ai-mobile-sdk-reactnative-*.tgz both
             fi
-      # The Expo app needs Swift 6.2. The default Xcode of this image is older.
-      - name: Select Xcode 26 for the Expo app
-        if: env.FIXTURE != 'fieldwork'
+      # The Expo app needs Swift 6.2, and the default Xcode of this image is
+      # older. The reference SDK 2.0 does not compile with that Xcode.
+      - name: Select Xcode 26
+        if: env.FIXTURE != 'fieldwork' || startsWith(env.REFERENCE_SDK_VERSION, '2.0.')
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Install ccache
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
