@@ -29,6 +29,7 @@ import {
   RUM_ONLY_TRACE_SAMPLE_RATE,
   shippedSettings,
 } from '../config';
+import { addViewLoadingTime, currentSessionId, sendRumTo, setReferenceUser } from './reference-version';
 import type { Telemetry } from './types';
 
 // The same filter as the adapter of fixtures/fieldwork: the reference SDK's
@@ -86,8 +87,7 @@ export const reference: Telemetry = {
     }
     if (!referenceOwnServers) {
       // The mock collector is plain HTTP; see the adapter of fixtures/fieldwork.
-      config.additionalConfiguration = { '_dd.needsClearTextHttp': true };
-      config.customEndpoints = { rum: `${collectorUrl}/reference/rum` };
+      sendRumTo(config, `${collectorUrl}/reference/rum`);
     }
     await DdSdkReactNative.initialize(config);
     enabled = true;
@@ -111,10 +111,7 @@ export const reference: Telemetry = {
     if (!enabled) return;
     await DdRum.stopSession();
     currentView = undefined;
-    // v2 has no clearUserInfo: a user with no fields clears it. Its type
-    // asks for an id, which would set an empty one in place of none.
-    if (user) await DdSdkReactNative.setUserInfo({ id: user.id, name: user.name, extraInfo: { 'business.role': user.role } });
-    else await DdSdkReactNative.setUser({} as { id: string });
+    await setReferenceUser(user);
   },
   async consent(granted) {
     if (!enabled) return;
@@ -124,10 +121,10 @@ export const reference: Telemetry = {
     // No session replay in this setup.
   },
   ready() {
-    if (enabled) quietly(transitions.then(() => DdRum.addViewLoadingTime(false)));
+    if (enabled) quietly(transitions.then(() => addViewLoadingTime()));
   },
   async sessionId() {
-    return enabled ? DdRum.getCurrentSessionId() : undefined;
+    return enabled ? currentSessionId() : undefined;
   },
   async operation(_name, _key, action) {
     return action();

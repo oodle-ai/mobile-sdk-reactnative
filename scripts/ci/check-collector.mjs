@@ -51,6 +51,7 @@ check(resource?.http_request_method === 'GET', 'resource has http_request_method
 check(typeof resource?.http_response_status_code === 'number', 'resource has http_response_status_code');
 check(Boolean(resource?.trace_id), 'resource to an allowed host has a trace id');
 check(of('error').some((e) => e.exception_message === 'Fixture handled error'), 'handled error with exception_message');
+check(of('error').some((e) => e.exception_message === 'Fixture unhandled rejection'), 'unhandled promise rejection');
 check(of('action').some((a) => a.action_name === 'Fixture action'), 'custom action');
 check(of('custom').some((c) => c.custom_event_name === 'order.complete'), 'operation event');
 const stateField = platform === 'ios' ? 'ios_app_state' : 'android_app_state';

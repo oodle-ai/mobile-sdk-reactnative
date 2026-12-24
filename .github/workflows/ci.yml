@@ -48,6 +48,7 @@ jobs:
   # arrives is checked (scripts/ci/check-collector.mjs). Then the crash
   # and offline scenarios run on the same device (scripts/ci/scenarios.sh).
   android:
+    name: android (${{ matrix.react-native }}${{ matrix.suffix }})
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -56,13 +57,24 @@ jobs:
       matrix:
         # 0.73.11 runs on the old architecture, the others on the new one.
         react-native: ['0.73.11', '0.79.7', 'latest']
+        js-engine: [hermes]
         include:
           # The reference SDK 3.x needs a later React Native.
           - react-native: '0.73.11'
+            js-engine: hermes
+            reference-sdk: '2.14.0'
+            reference-setup: rum-only
+            trace-sample-rate: 100
+          # Older apps still use these engines. They have other stack formats
+          # than Hermes and do not have its hooks.
+          - react-native: '0.73.11'
+            js-engine: v8-jsc
+            suffix: -v8
             reference-sdk: '2.14.0'
             reference-setup: rum-only
             trace-sample-rate: 100
     env:
+      JS_ENGINE: ${{ matrix.js-engine }}
       REFERENCE_SDK_VERSION: ${{ matrix.reference-sdk }}
       REFERENCE_SETUP: ${{ matrix.reference-setup }}
       TRACE_SAMPLE_RATE: ${{ matrix.trace-sample-rate }}
@@ -138,10 +150,11 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-${{ matrix.react-native }}-collector
+          name: android-${{ matrix.react-native }}${{ matrix.suffix }}-collector
           path: ${{ runner.temp }}/collector
 
   ios:
+    name: ios (${{ matrix.react-native }}${{ matrix.suffix }})
     needs: check
     runs-on: macos-15
     timeout-minutes: 60
@@ -150,13 +163,24 @@ jobs:
       matrix:
         # 0.73.11 runs on the old architecture, the others on the new one.
         react-native: ['0.73.11', '0.79.7', 'latest']
+        js-engine: [hermes]
         include:
           # The reference SDK 3.x needs a later React Native.
           - react-native: '0.73.11'
+            js-engine: hermes
+            reference-sdk: '2.14.0'
+            reference-setup: rum-only
+            trace-sample-rate: 100
+          # Older apps still use these engines. They have other stack formats
+          # than Hermes and do not have its hooks.
+          - react-native: '0.73.11'
+            js-engine: v8-jsc
+            suffix: -jsc
             reference-sdk: '2.14.0'
             reference-setup: rum-only
             trace-sample-rate: 100
     env:
+      JS_ENGINE: ${{ matrix.js-engine }}
       REFERENCE_SDK_VERSION: ${{ matrix.reference-sdk }}
       REFERENCE_SETUP: ${{ matrix.reference-setup }}
       TRACE_SAMPLE_RATE: ${{ matrix.trace-sample-rate }}
@@ -260,5 +284,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-${{ matrix.react-native }}-collector
+          name: ios-${{ matrix.react-native }}${{ matrix.suffix }}-collector
           path: ${{ runner.temp }}/collector

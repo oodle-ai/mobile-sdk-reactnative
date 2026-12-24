@@ -13,8 +13,11 @@
 # set it, CI does not); `none` adds none. REFERENCE_SETUP=rum-only
 # installs neither the session replay nor the Babel plugin of the
 # reference SDK that the app does not use (v3 needs the replay package for
-# its adapter). The environment can send the SDKs to their real servers:
-# see write-fixture-env.mjs.
+# its adapter). JS_ENGINE=v8-jsc runs the app on V8 on Android and on
+# JavaScriptCore on iOS, in place of Hermes (React Native 0.73 only: see
+# use-v8-jsc.mjs). HOST=game puts the app in a game host (React Native
+# 0.73 only: fixtures/game-host, game-host.sh). The environment can send
+# the SDKs to their real servers: see write-fixture-env.mjs.
 set -euo pipefail
 
 RN_VERSION="${1:?React Native version}"
@@ -42,6 +45,16 @@ if [ "$RUM_ONLY" = 0 ]; then
   REFERENCE_PACKAGES+=("@datadog/mobile-react-native-babel-plugin@$REFERENCE_SDK_VERSION")
 fi
 
+# The V8 packages are a pair: react-native-v8 2.3 is for React Native 0.73,
+# and it is built for this major version of V8.
+JS_ENGINE="${JS_ENGINE:-hermes}"
+ENGINE_PACKAGES=()
+case "$JS_ENGINE" in
+  hermes) ;;
+  v8-jsc) ENGINE_PACKAGES=("react-native-v8@2.3.0" "v8-android-jit@11.1000.4") ;;
+  *) echo "JS_ENGINE must be hermes or v8-jsc, not $JS_ENGINE" >&2; exit 1 ;;
+esac
+
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd "$WORK"
@@ -58,15 +71,28 @@ npx --yes "@react-native-community/cli@$REACT_NATIVE_CLI_VERSION" init OodleExam
   --version "$RN_VERSION" --skip-git-init --install-pods false --pm npm
 cd OodleExample
 npm install --no-audit --no-fund "$TARBALL" "${REFERENCE_PACKAGES[@]}" \
-  ${SECOND_REPORTER_VERSION:+"@sentry/react-native@$SECOND_REPORTER_VERSION"}
+  ${SECOND_REPORTER_VERSION:+"@sentry/react-native@$SECOND_REPORTER_VERSION"} \
+  ${ENGINE_PACKAGES[@]+"${ENGINE_PACKAGES[@]}"}
 
 # fixtures/fieldwork has the paths of the app.
 cp -R "$REPO/fixtures/fieldwork/." .
 if [ "$REFERENCE_V2" = 1 ]; then
   cp -R "$REPO/fixtures/fieldwork-reference-v2/." .
-  # On Android, version 2 sends nothing to the plain HTTP mock collector
-  # without this change: see the script.
-  node "$REPO/scripts/ci/allow-reference-v2-clear-text.mjs" .
+  # Version 2 sends nothing to the mock collector without these changes: see
+  # the scripts.
+  case "$REFERENCE_SDK_VERSION" in
+    2.0.*)
+      cp -R "$REPO/fixtures/fieldwork-reference-v2.0/." .
+      node "$REPO/scripts/ci/add-reference-v2.0-endpoint.mjs" .
+      # It compiles its Kotlin for Java 11, and React Native 0.73 sets all
+      # Java code to 17. Gradle stops when the two differ, so an app must
+      # change this too.
+      GRADLE=node_modules/@datadog/mobile-react-native/android/build.gradle
+      sed -i.bak 's/kotlinOptions.jvmTarget = JavaVersion.VERSION_11/kotlinOptions.jvmTarget = JavaVersion.VERSION_17/' "$GRADLE"
+      grep -q 'kotlinOptions.jvmTarget = JavaVersion.VERSION_17' "$GRADLE"
+      ;;
+    *) node "$REPO/scripts/ci/allow-reference-v2-clear-text.mjs" . ;;
+  esac
   # Its iOS sources read the generated Swift header before the React
   # header that declares the promise types. On the old architecture no other
   # header brings them in, and the build fails.
@@ -75,6 +101,25 @@ if [ "$REFERENCE_V2" = 1 ]; then
     mv -f "$source.new" "$source"
   done
 fi
+if [ "$JS_ENGINE" = v8-jsc ]; then node "$REPO/scripts/ci/use-v8-jsc.mjs" .; fi
+# The game host starts the app, in place of the React Native screen.
+case "${HOST:-}" in
+  '') ;;
+  game)
+    cp -R "$REPO/fixtures/game-host/." .
+    node -e '
+      const fs = require("fs");
+      const file = "android/app/src/main/AndroidManifest.xml";
+      const xml = fs.readFileSync(file, "utf8");
+      const launcher = /\s*<intent-filter>[\s\S]*?<\/intent-filter>/;
+      const filter = xml.match(launcher)?.[0];
+      if (!filter) throw new Error("No launcher activity in " + file);
+      const game = `<activity android:name=".GameActivity" android:exported="true"\n        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode">${filter}\n      </activity>\n      `;
+      fs.writeFileSync(file, xml.replace(launcher, "").replace("<activity", game + "<activity"));
+    '
+    ;;
+  *) echo "HOST must be game or not set, not $HOST" >&2; exit 1 ;;
+esac
 # The old activesupport that this template needs calls json with an option
 # that json 3 does not have, and `pod install` then stops.
 if grep -q "'activesupport'.*'< 7.1.0'" Gemfile && ! grep -q "gem 'json'" Gemfile; then

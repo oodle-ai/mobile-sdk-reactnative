@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compares Oodle with the reference SDK on the Fieldwork fixture, on the running
 # Android emulator or a booted iOS simulator:
-#   0. crash: the js-fatal scenario of CI (scripts/ci/scenarios.sh), with
+#   0. crash: CRASH_SCENARIOS (default: the js-fatal scenario) of CI (scripts/ci/scenarios.sh), with
 #      the reference SDK uploads of its first run dropped. Then the
 #      js-fatal retry runs, and must get the reference crash. In CI the
 #      retry runs only when the reference SDK really loses its crash,
@@ -21,6 +21,7 @@
 #
 # Usage: run.sh android|ios <apk or .app> <output dir>
 # Environment: REPLAY (on|off, default on), PARITY_LAUNCHES (default 20),
+#   CRASH_SCENARIOS (the scenarios of the crash part, default js-fatal),
 #   SKIP_CRASH=1, SKIP_PARITY=1 or SKIP_COST=1 to leave out a part, SIMULATOR (iOS), and
 #   the variables of soak.sh and cost.sh. COST_STEPS, COST_STEP_MS,
 #   COST_ROWS and COST_VITALS set the load and the measures of the cost part only.
@@ -82,7 +83,7 @@ kill_app
 status=0
 if [ "${SKIP_CRASH:-0}" != 1 ]; then
   start_collector "$OUT/crash"
-  SCENARIOS=js-fatal LOSE_REFERENCE_CRASH=1 bash "$REPO/scripts/ci/scenarios.sh" "$PLATFORM" "$OUT/crash" || status=1
+  SCENARIOS="${CRASH_SCENARIOS:-js-fatal}" LOSE_REFERENCE_CRASH=1 bash "$REPO/scripts/ci/scenarios.sh" "$PLATFORM" "$OUT/crash" || status=1
   stop_collector
 fi
 if [ "${SKIP_PARITY:-0}" != 1 ]; then

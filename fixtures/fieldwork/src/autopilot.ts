@@ -20,7 +20,9 @@ export function runAutopilot(go: (tab: Tab) => void): () => void {
     await step(1000, () => go('Orders'));
     await step(1500, () => telemetry.operation('order.complete', 'FW-1042', () => wait(300)));
     await step(500, () => telemetry.error(new Error('Fixture handled error'), { screen: 'Orders' }));
-    await step(500, () => go('Comms'));
+    // Not awaited and not caught: only the SDK's tracker of the JS engine sees it.
+    await step(200, () => void Promise.reject(new Error('Fixture unhandled rejection')));
+    await step(300, () => go('Comms'));
     await step(2000, () => go('More'));
     await step(2000, () => go('Home'));
   })();

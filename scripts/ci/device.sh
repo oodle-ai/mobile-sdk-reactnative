@@ -65,13 +65,16 @@ if [ "$PLATFORM" = android ]; then
     local file="${TAP_POSITIONS:-${TMPDIR:-/tmp}/oodle-tap-positions-android}" pos
     pos=$(awk -F'\t' -v l="$1" '$1 == l { print $2; exit }' "$file" 2> /dev/null)
     if [ -z "$pos" ]; then
-      for _ in 1 2 3; do
+      for _ in 1 2 3 4 5 6; do
         # The dump fails while the app draws; it waits for an idle screen.
         if adb shell uiautomator dump /sdcard/oodle-ui.xml > /dev/null 2>&1; then
           adb exec-out cat /sdcard/oodle-ui.xml | node -e '
             let xml = ""; process.stdin.on("data", (d) => (xml += d)).on("end", () => {
               for (const m of xml.matchAll(/<node [^>]*?content-desc="([^"]+)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)) {
                 const [, label, x1, y1, x2, y2] = m;
+                // An element that has no size yet is not on the screen. A tap
+                // on its position goes to the corner, and no element gets it.
+                if (+x2 <= +x1 || +y2 <= +y1) continue;
                 console.log(`${label}\t${(+x1 + +x2) >> 1} ${(+y1 + +y2) >> 1}`);
               }
             });' > "$file"
