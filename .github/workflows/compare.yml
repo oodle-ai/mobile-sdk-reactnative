@@ -596,7 +596,7 @@ jobs:
 
   crash-reporters-android:
     needs: sdk
-    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'crash-trials' }}
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'older-apps' && inputs.jobs != 'crash-trials' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -677,7 +677,7 @@ jobs:
 
   crash-reporters-ios:
     needs: sdk
-    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' }}
+    if: ${{ inputs.live != 'on' && inputs.jobs != 'measure' && inputs.jobs != 'older-apps' }}
     runs-on: macos-15
     # cases: each crash and block in each start order. trials: the
     # JavaScript fatal case again and again, which takes hours.
