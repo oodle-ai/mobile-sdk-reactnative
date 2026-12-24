@@ -538,6 +538,27 @@ describe('comparison scripts', () => {
     expect(r.stdout).toMatch(/FAIL custom-actions: differs in 1 of 1/);
   });
 
+  it('does not count an app hang of the reference SDK as an error of the app', async () => {
+    const stall = (category: string, message: string) => ({
+      type: 'error', date: Date.now(), session: { id: 'ref-1' }, view: { id: 'ref-1-v', name: 'Home' },
+      error: { id: `stall-${message}`, source: 'source', is_crash: false, category, message },
+    });
+    const out = await bothRun(STEPS, {}, {}, [stall('App Hang', 'App Hang'), stall('ANR', 'Application Not Responding')]);
+    const r = run('parity.mjs', out, '--replay', 'on');
+    expect(r.stdout).toMatch(/ok {3}handled-errors: differs in 0 of 1/);
+    expect(r.status).toBe(0);
+  });
+
+  it('fails on an error with the source "source" that only the reference SDK reports', async () => {
+    const error = {
+      type: 'error', date: Date.now(), session: { id: 'ref-1' }, view: { id: 'ref-1-v', name: 'Home' },
+      error: { id: 'extra', source: 'source', is_crash: false, category: 'Exception', message: 'Lost by Oodle' },
+    };
+    const r = run('parity.mjs', await bothRun(STEPS, {}, {}, [error]), '--replay', 'on');
+    expect(r.stdout).toMatch(/FAIL handled-errors: differs in 1 of 1/);
+    expect(r.status).toBe(1);
+  });
+
   it('reports bytes, requests and CPU of each SDK against the baseline', async () => {
     const out = tmp();
     const c = await startCollector(out);
