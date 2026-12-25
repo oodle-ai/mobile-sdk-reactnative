@@ -32,6 +32,7 @@
     "src",
     "lib",
     "bin",
+    "metro",
     "android/build.gradle",
     "android/proguard-rules.pro",
     "android/src",

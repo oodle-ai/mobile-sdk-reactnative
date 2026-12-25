@@ -2,6 +2,7 @@ import { appBuild, loadLastContext, saveLastContext, staticFields } from '../cor
 import { LOG_PREFIX } from '../core/logger';
 import { getDeviceInfo, native, storage, type NativeCrash, type NativeCrashDetail } from '../core/native';
 import { holdSends, persistOutbox } from '../core/transport';
+import { bundleDebugId } from '../core/debug-id';
 import { attributesJSON, emit, emitRaw, errorFields } from './emit';
 import { flushActiveView } from './views';
 import { isoTime } from '../core/clock';
@@ -92,6 +93,9 @@ export function addError(
     // global handler.
     error_handling: source === 'custom' ? 'handled' : 'unhandled',
   };
+  // It picks the source map of the stack.
+  const debugId = bundleDebugId();
+  if (debugId) data.error_debug_id = debugId;
   const attrs = attributesJSON(attributes);
   if (attrs) data.event_attributes = attrs;
   emit(data);

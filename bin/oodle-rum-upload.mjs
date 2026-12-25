@@ -4,19 +4,23 @@
 // mapping of the Android build. Run it after each release build, with the
 // same service, version and build that the app sends.
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const USAGE = `Usage:
   oodle-rum-upload --service <name> --version <version> [--build <build>]
-                   (--sourcemap <file.map> --bundle <bundle name> | --r8-mapping <mapping.txt>)
+                   (--sourcemap <file.map> --bundle <bundle> [--debug-id <uuid>] | --r8-mapping <mapping.txt>)
 
 Connection (flags or environment variables):
   --api-url   OODLE_API_URL    Oodle API URL, for example https://<instance>.api.oodle.ai
   --instance  OODLE_INSTANCE   Oodle instance ID
   --api-key   OODLE_API_KEY    API key that can write RUM settings (not the RUM ingest key)
 
-Bundle names: index.android.bundle (Android), main.jsbundle (iOS).`;
+--bundle is the path of the bundle file or only its name: index.android.bundle
+(Android), main.jsbundle (iOS). The Debug ID that the Metro plugin
+(@oodle-ai/mobile-sdk-reactnative/metro) put in the bundle is read from the
+file. With only a name, the file is looked for next to the source map and in
+the build folders of Android and Xcode.`;
 
 function fail(message) {
   console.error(`oodle-rum-upload: ${message}\n\n${USAGE}`);
@@ -35,6 +39,7 @@ try {
       build: { type: 'string' },
       sourcemap: { type: 'string' },
       bundle: { type: 'string' },
+      'debug-id': { type: 'string' },
       'r8-mapping': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -54,7 +59,7 @@ if (!apiUrl || !instance || !apiKey) fail('--api-url, --instance and --api-key a
 if (!args.service || !args.version) fail('--service and --version are required');
 if (!args.sourcemap === !args['r8-mapping']) fail('give either --sourcemap or --r8-mapping');
 
-async function upload({ kind, fileName, minifiedUrl, data }) {
+async function upload({ kind, fileName, minifiedUrl, data, debugId }) {
   const form = new FormData();
   form.set('service', args.service);
   form.set('version', args.version);
@@ -73,7 +78,57 @@ async function upload({ kind, fileName, minifiedUrl, data }) {
     console.error(`oodle-rum-upload: HTTP ${res.status}: ${text.slice(0, 500)}`);
     process.exit(1);
   }
-  console.log(`Uploaded ${fileName} (${kind}) for ${args.service} ${args.version}${args.build ? ` build ${args.build}` : ''}`);
+  const build = args.build ? ` build ${args.build}` : '';
+  console.log(`Uploaded ${fileName} (${kind}) for ${args.service} ${args.version}${build}${debugId ? `, Debug ID ${debugId}` : ''}`);
+}
+
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+
+/** The files that can be the bundle of the source map. */
+function bundleCandidates() {
+  const name = basename(args.bundle);
+  const android = [`generated${sep}sourcemaps${sep}`, `generated${sep}assets${sep}`];
+  const beside = args.sourcemap.replace(/\.map$/, '');
+  const env = process.env;
+  return [
+    args.bundle,
+    beside,
+    // Gradle: generated/sourcemaps/react/release and generated/assets/react/release.
+    beside.replace(android[0], android[1]),
+    // An Xcode build phase.
+    env.CONFIGURATION_BUILD_DIR &&
+      join(env.CONFIGURATION_BUILD_DIR, env.UNLOCALIZED_RESOURCES_FOLDER_PATH ?? '', name),
+  ].filter((file) => file && file !== args.sourcemap);
+}
+
+/**
+ * The Debug ID that the Metro plugin put in the bundle, which can be
+ * JavaScript or Hermes bytecode: both hold the text as it is. The ID in a
+ * map of Expo is not this one, and Hermes' own maps have none.
+ */
+async function findDebugId() {
+  if (args['debug-id']) {
+    const id = args['debug-id'].toLowerCase();
+    if (!new RegExp(`^${UUID}$`).test(id)) fail('--debug-id is not a UUID');
+    return id;
+  }
+  let read = '';
+  for (const file of bundleCandidates()) {
+    let data;
+    try {
+      data = await readFile(file, 'latin1');
+    } catch {
+      continue;
+    }
+    const id = new RegExp(`oodle-debug-id:(${UUID})`).exec(data)?.[1];
+    if (id) return id;
+    read ||= file;
+  }
+  console.log(
+    `No Debug ID: ${read ? `${read} has none` : 'the bundle file was not found; give its path in --bundle'}. ` +
+      'The map is used for its version and build only, which is not enough for updates over the air.',
+  );
+  return '';
 }
 
 if (args.sourcemap) {
@@ -86,12 +141,19 @@ if (args.sourcemap) {
   }
   if (map.version !== 3 || typeof map.mappings !== 'string') fail('the file is not a version 3 source map');
   // Stack frames name the bundle file, so the map must name it too.
-  map.file = args.bundle;
+  const bundle = basename(args.bundle);
+  map.file = bundle;
+  // The collector stores the map under this ID. Another tool's ID is not
+  // the one that the SDK sends, and it would keep the map from being used.
+  const debugId = await findDebugId();
+  if (debugId) map.debugId = debugId;
+  else delete map.debugId;
   await upload({
     kind: 'sourcemap',
-    fileName: `${basename(args.bundle)}.map`,
-    minifiedUrl: args.bundle,
+    fileName: `${bundle}.map`,
+    minifiedUrl: bundle,
     data: JSON.stringify(map),
+    debugId,
   });
 } else {
   let data;

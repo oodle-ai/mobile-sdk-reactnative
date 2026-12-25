@@ -329,6 +329,26 @@ describe('the detail of a view', () => {
 });
 
 describe('errors and sessions', () => {
+  it('gives a JS error the Debug ID of its bundle, and a native one none', async () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    (globalThis as Row).__OODLE_DEBUG_ID__ = `oodle-debug-id:${id}`;
+    try {
+      sdk.OodleRum.addError(new Error('from the bundle'));
+      nativeEvents = [{ type: 'app_hang', timestamp: Date.now(), duration_ms: 2500, stack: '0 Shop' }];
+      await flush();
+    } finally {
+      delete (globalThis as Row).__OODLE_DEBUG_ID__;
+    }
+    sdk.OodleRum.addError(new Error('built without the plugin'));
+    await flush();
+    const idOf = (message: string) => of('error').find((e) => e.exception_message === message)?.error_debug_id;
+    expect(idOf('from the bundle')).toBe(id);
+    expect(idOf('built without the plugin')).toBeUndefined();
+    const hang = of('error').filter((e) => e.error_source === 'app_hang').pop();
+    expect(hang).toBeDefined();
+    expect(hang).not.toHaveProperty('error_debug_id');
+  });
+
   it('gives the layer of an error and its time since the start of the app', async () => {
     sdk.OodleRum.addError(new Error('js'));
     nativeEvents = [

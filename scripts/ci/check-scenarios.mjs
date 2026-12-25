@@ -107,6 +107,11 @@ for (const name of ran.filter((n) => n !== 'offline' && n !== GARBAGE && n !== L
       String(crash?.exception_message ?? '').includes(JS_FATAL_MESSAGE),
       `scenario ${name}: the crash has the JS error message`,
     );
+    // The fixture's metro.config.js has the Metro plugin of the SDK.
+    check(
+      /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(crash?.error_debug_id ?? ''),
+      `scenario ${name}: the crash has the Debug ID of its bundle (${crash?.error_debug_id})`,
+    );
   } else {
     check(crash?.error_source === 'native', `scenario ${name}: the crash comes from native code (${crash?.error_source})`);
     checkCrashDetail(name, crash);

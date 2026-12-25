@@ -17,6 +17,19 @@
   had the time until then in its app start time, or got no app start time
   after one minute.
 
+### Source maps of updates over the air
+
+- New Metro plugin, `withOodleMetroConfig` from
+  `@oodle-ai/mobile-sdk-reactnative/metro`. It gives each release bundle a
+  Debug ID, which each JS error then has (`error_debug_id`). Without it,
+  two updates over the air with one version and build number share one
+  source map, the last one uploaded, and older errors can get wrong lines.
+- `oodle-rum-upload` reads the Debug ID from the bundle and writes it into
+  the source map. `--bundle` can be the path of the bundle file, and
+  `--debug-id` gives the ID directly. **It removes a Debug ID of another
+  tool from the map that it uploads** (Expo writes one), as the SDK does
+  not send that one.
+
 ## 0.2.0
 
 The SDK now sends the data that the field comparison with the reference
